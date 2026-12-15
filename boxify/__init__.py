@@ -27,3 +27,38 @@ karşılaştırma ve model export.
 SURUM = "5.0.0"
 UYGULAMA_ADI = "Boxify"
 YAZAR = "Talha Yayla"
+
+
+def _qt_eklenti_yolu():
+    """PyQt5'in eklenti klasörünü QT_PLUGIN_PATH'e ekle (yalnızca ortam değişkeni).
+
+    PyQt5 tekerleği kendi Qt kurulumunun yerini (QLibraryInfo) Latin-1 ile
+    çözüyor: proje "01 Yardımcı Uygulamalar" gibi ASCII dışı harf içeren bir
+    klasöre taşınınca yol "Yard?mc?" olarak bozuluyor, Qt platform
+    eklentisini (xcb/offscreen/cocoa/windows) bulamıyor ve uygulama hiç
+    açılmıyordu ("Could not find the Qt platform plugin"). Ortam değişkeni
+    yerel kodlamayla (UTF-8) doğru çözüldüğü için yol buradan veriliyor.
+
+    PyQt5 import EDİLMEZ — çekirdek arayüzden bağımsız kalmalı; yer yalnızca
+    paket aranarak bulunur. Kullanıcının kendi QT_PLUGIN_PATH'i korunur.
+    """
+    import importlib.util
+    import os
+
+    try:
+        spec = importlib.util.find_spec("PyQt5")
+    except (ImportError, ValueError):
+        return
+    if spec is None or not spec.submodule_search_locations:
+        return
+    for kok in spec.submodule_search_locations:
+        for ara in (("Qt5", "plugins"), ("Qt", "plugins")):
+            yol = os.path.join(kok, *ara)
+            if os.path.isdir(os.path.join(yol, "platforms")):
+                mevcut = [p for p in os.environ.get("QT_PLUGIN_PATH", "").split(os.pathsep) if p]
+                if yol not in mevcut:
+                    os.environ["QT_PLUGIN_PATH"] = os.pathsep.join([yol] + mevcut)
+                return
+
+
+_qt_eklenti_yolu()
