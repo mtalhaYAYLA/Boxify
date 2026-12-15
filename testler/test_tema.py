@@ -59,8 +59,9 @@ for tema_kod in ("acik", "koyu"):
                     if mm and parlaklik(mm.group(1)) < 0.35: okunaksiz += 1
             w.close()
         etiket = f"{tema_kod:<5s}/{dil_kod}"
-        print(f"  {etiket}  acilan={acilan}/8  ceviri_eksik={ceviri_eksik}  okunaksiz={okunaksiz}")
-        if acilan != 8: sorun.append(f"{etiket}: {acilan}/8 acildi")
+        beklenen = sum(1 for a in ARACLAR if a["anahtar"] != "labelapp")
+        print(f"  {etiket}  acilan={acilan}/{beklenen}  ceviri_eksik={ceviri_eksik}  okunaksiz={okunaksiz}")
+        if acilan != beklenen: sorun.append(f"{etiket}: {acilan}/{beklenen} acildi")
         if ceviri_eksik: sorun.append(f"{etiket}: {ceviri_eksik} cevrilmemis")
         if okunaksiz: sorun.append(f"{etiket}: {okunaksiz} okunaksiz")
 

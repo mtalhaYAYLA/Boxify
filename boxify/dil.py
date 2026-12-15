@@ -201,6 +201,7 @@ SOZLUK = {
     "Eğitim": "Training",
     "Hata Analizi": "Error Analysis",
     "Model Karşılaştır": "Model Comparison",
+    "Doğruluk Kıyası": "Accuracy Comparison",
 
     # ── Araç kaydı: özetler ──
     "Videodan işe yarayan zaman aralıklarını kes":
@@ -1337,6 +1338,86 @@ SOZLUK = {
 
     # ── Veri Birleştir ──
     "⇉  Veri Setlerini Birleştir…": "⇉  Merge Datasets…",
+    # ── Doğruluk Kıyası ──
+    "İki veya daha fazla modeli etiketli veride ölç, MLflow'a yaz":
+        "Measure two or more models on labeled data, log to MLflow",
+    "Sınırsız sayıda .pt modelini aynı data.yaml üzerinde aynı ayarla "
+    "doğrular; mAP, kesinlik, duyarlılık ve hızı tek tabloda, sınıf "
+    "bazındaki farkları ayrı tabloda gösterir. Her model MLflow'a "
+    "ayrı bir tur olarak yazılabilir.":
+        "Validates any number of .pt models on the same data.yaml with the "
+        "same settings; shows mAP, precision, recall and speed in one table "
+        "and per-class differences in another. Each model can be logged to "
+        "MLflow as a separate run.",
+    "Son kararı 'test' bölümüyle ver: eğitimde erken durdurma 'val'e "
+    "baktığı için 'val' skoru eğitilen modelin lehine hafifçe şişer.":
+        "Make the final call on the 'test' split: early stopping watches "
+        "'val' during training, so the 'val' score is slightly inflated in "
+        "the trained model's favor.",
+    "conf'u 0.001'de bırak — mAP bütün eşiklerin ortalamasıdır, "
+    "yüksek conf bu ortalamayı yapay olarak düşürür.":
+        "Leave conf at 0.001 — mAP averages over all thresholds, and a high "
+        "conf artificially lowers that average.",
+    "Genel mAP farkı küçükse 'Sınıf bazında' sekmesine bak: senin için "
+    "önemli olan sınıfta öndeki model daha doğru seçimdir.":
+        "If the overall mAP gap is small, check the 'Per class' tab: the "
+        "model that leads on the class you care about is the better pick.",
+    "MLflow'da Aç ile turları seçip Compare'e bas; aynı koşunun turları "
+    "ortak kiyas_id etiketini taşır.":
+        "Use Open in MLflow, select the runs and press Compare; runs from "
+        "the same comparison share the kiyas_id tag.",
+    "Doğruluk Kıyası — etiketli veride birden çok model":
+        "Accuracy Comparison — multiple models on labeled data",
+    "data.yaml seç, en az iki model ekle ve Başlat'a bas.":
+        "Pick a data.yaml, add at least two models and press Start.",
+    "Özet": "Summary",
+    "Sınıf bazında": "Per class",
+    "Günlük": "Log",
+    "Kesinlik": "Precision",
+    "Duyarlılık": "Recall",
+    "Çıkarım (ms/görsel)": "Inference (ms/image)",
+    "Not": "Note",
+    "Etiketli veri": "Labeled data",
+    "Bölüm": "Split",
+    "Modellerin hiçbirinin eğitimde görmediği bölümü seç. Eğitimde\n"
+    "erken durdurma 'val' bölümüne bakar; son karar için 'test' daha dürüsttür.":
+        "Pick the split none of the models saw in training. Early stopping\n"
+        "watches 'val' during training; 'test' is more honest for the final call.",
+    "Sayı sınırı yok. Etiket, dosya adından üretilir.":
+        "No limit on the count. The label is derived from the file name.",
+    "+ Model Ekle…": "+ Add Model…",
+    "Ölçüm ayarları": "Measurement settings",
+    "mAP için düşük tutulmalı (0.001): eğri bütün eşiklerde çizilir.\n"
+    "Yükseltmek mAP'i yapay olarak düşürür.":
+        "Keep it low for mAP (0.001): the curve is drawn over all thresholds.\n"
+        "Raising it artificially lowers mAP.",
+    "Cihaz": "Device",
+    "FP16 (yalnız GPU)": "FP16 (GPU only)",
+    "raporun ve MLflow deposunun yazılacağı klasör":
+        "folder the report and the MLflow store are written to",
+    "MLflow'da Aç": "Open in MLflow",
+    "Çıktı klasöründeki MLflow deposuyla yerel bir 'mlflow ui' başlatır\n"
+    "ve tarayıcıda açar. Kıyas için turları seçip 'Compare'e bas.":
+        "Starts a local 'mlflow ui' on the MLflow store in the output folder\n"
+        "and opens it in the browser. Select runs and press 'Compare'.",
+    "▶  Kıyası Başlat": "▶  Start Comparison",
+    "Ölçülmekte olan model bitince durur":
+        "Stops once the model being measured finishes",
+    "Kıyas çıktı klasörü": "Comparison output folder",
+    "Tek model": "Single model",
+    "Tek model seçili: sonuç bir kıyas değil, o modelin ölçümü olur. "
+    "Yine de devam edilsin mi?":
+        "Only one model selected: the result is a measurement of that model, "
+        "not a comparison. Continue anyway?",
+    "Ölçülüyor…": "Measuring…",
+    "Şu anki model bitince durulacak…": "Will stop after the current model…",
+    "Bitti.": "Done.",
+    "Sınıf (mAP50-95)": "Class (mAP50-95)",
+    "MLflow açılamadı": "Could not open MLflow",
+    "MLflow arayüzü açılıyor…": "Opening the MLflow UI…",
+    "data.yaml'da sınıf listesi (names) bulunamadı":
+        "No class list (names) found in data.yaml",
+
     "Veri Setlerini Birleştir — sınıf eşlemeli":
         "Merge Datasets — with class mapping",
     "Kaynak veri setleri": "Source datasets",

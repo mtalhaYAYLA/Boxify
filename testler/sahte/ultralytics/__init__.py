@@ -69,6 +69,46 @@ class YOLO:
                                        np.array(xyxy, dtype=float).reshape(-1, 4)),
                          self.names)]
 
+    def val(self, data=None, split="val", project=None, name=None, **kw):
+        """Doğrulama: dosya adına göre sabit, birbirinden farklı skorlar.
+
+        "iki" adlı model genelde daha iyi ama "tir" sınıfında geride; "bozuk"
+        adlı model hata fırlatır. Gerçek val gibi project/name klasörü açar.
+        """
+        if "bozuk" in os.path.basename(self.path):
+            raise RuntimeError("bozuk model")
+        if project:
+            os.makedirs(os.path.join(project, name or "val"), exist_ok=True)
+        self.son_val = dict(data=data, split=split, **kw)
+        iyi = "iki" in os.path.basename(self.path)
+        return _DetMetrics(self.names, iyi)
+
+
+class _Metric:
+    def __init__(self, siniflar, iyi):
+        # sınıf başına (p, r, ap50, ap)
+        self._satirlar = []
+        for c in siniflar:
+            taban = 0.8 if iyi else 0.5
+            if c == 1:               # "tir": zayıf modelde daha iyi
+                taban = 0.4 if iyi else 0.7
+            self._satirlar.append((taban + 0.1, taban, taban + 0.2, taban))
+        self.ap_class_index = np.array(siniflar, dtype=int)
+        arr = np.array(self._satirlar) if self._satirlar else np.zeros((1, 4))
+        self.mp, self.mr, self.map50, self.map = (float(x) for x in arr.mean(0))
+
+    def class_result(self, i):
+        return self._satirlar[i]
+
+
+class _DetMetrics:
+    def __init__(self, names, iyi):
+        self.names = dict(names)
+        self.box = _Metric(sorted(names), iyi)
+        self.speed = {"preprocess": 0.5, "inference": 8.0 if iyi else 4.0,
+                      "loss": 0.0, "postprocess": 1.0}
+        self.nt_per_class = np.array([10 * (i + 1) for i in range(len(names))])
+
 
 class _AcikSozluk(YOLO):
     """Metinle tespit eden modellerin sahtesi (YOLO-World / YOLOE).

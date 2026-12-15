@@ -576,6 +576,32 @@ o modelin video üzerindeki davranış dökümüdür.
 
 ![Model Karşılaştır](gorseller/model_karsilastir.png)
 
+### ◎ Doğruluk Kıyası — iki veya daha fazla modeli etiketli veride ölç, MLflow'a yaz
+
+Model Karşılaştır "hangisi daha çok tespit etti" sorusunu cevaplar; bu araç "hangisi **doğru**
+tespit etti" sorusunu. Bir `data.yaml`, bölüm (`val` / `test`) ve **sayı sınırı olmadan** istenen
+kadar `.pt` seçilir; her model aynı veride, aynı ayarla ultralytics `val()` ile ölçülür.
+
+- **Özet** — mAP50, mAP50-95, kesinlik, duyarlılık, F1 ve çıkarım süresi; her sütunun en iyisi
+  vurgulu, satırlar mAP50-95'e göre sıralı.
+- **Sınıf bazında** — her sınıf için model başına mAP50-95. "Genelde öndeki model senin için
+  önemli sınıfta geride mi?" sorusu buradan okunur; rapor bu sınıfları ayrıca listeler.
+- **Sınıf uyumu** — modelin sınıf listesi veriden farklıysa (sayı, ad ya da sıra) ölçüm
+  anlamsızlaşır; satıra ⚠ notu düşülür.
+- **Adil hız** — GPU'da ilk doğrulama CUDA/cuDNN kurulumunu taşıdığı için önce atılan bir ısınma
+  turu koşulur; yoksa listede başta duran model yedi kat yavaş görünüyordu.
+- Rapor çıktı klasörüne `kiyas_<zaman>.csv` ve `.txt` olarak da yazılır.
+
+**MLflow ile kıyas.** "MLflow'a da kaydet" işaretliyse her model `boxify-dogruluk-kiyasi`
+deneyine ayrı bir tur olarak yazılır (parametreler, genel ve sınıf bazında metrikler). Aynı
+koşunun turları ortak `kiyas_id` etiketi taşır. **MLflow'da Aç** düğmesi çıktı klasöründeki
+depoyla yerel bir `mlflow ui` başlatıp tarayıcıda açar; turları seçip **Compare**'e basmak yeter.
+Elle açmak için:
+
+```bash
+mlflow ui --backend-store-uri sqlite:///<çıktı>/mlflow/mlflow.db
+```
+
 ### ⇥ Model Export — dağıtım biçimine çevir, hız ve sapmayı ölç
 
 Eğitilen modeli **ONNX / TensorRT / OpenVINO**'ya aktarır; ısınmalı hız ölçümü yapar
