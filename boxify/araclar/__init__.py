@@ -155,6 +155,27 @@ ARACLAR = [
         ],
     },
     {
+        "anahtar": "dogruluk_kiyasi",
+        "ad": "Doğruluk Kıyası",
+        "amblem": "◎",
+        "modul": "boxify.araclar.dogruluk_kiyasi",
+        "ozet": "İki veya daha fazla modeli etiketli veride ölç, MLflow'a yaz",
+        "aciklama": "Sınırsız sayıda .pt modelini aynı data.yaml üzerinde aynı ayarla "
+                    "doğrular; mAP, kesinlik, duyarlılık ve hızı tek tabloda, sınıf "
+                    "bazındaki farkları ayrı tabloda gösterir. Her model MLflow'a "
+                    "ayrı bir tur olarak yazılabilir.",
+        "ipuclari": [
+            "Son kararı 'test' bölümüyle ver: eğitimde erken durdurma 'val'e "
+            "baktığı için 'val' skoru eğitilen modelin lehine hafifçe şişer.",
+            "conf'u 0.001'de bırak — mAP bütün eşiklerin ortalamasıdır, "
+            "yüksek conf bu ortalamayı yapay olarak düşürür.",
+            "Genel mAP farkı küçükse 'Sınıf bazında' sekmesine bak: senin için "
+            "önemli olan sınıfta öndeki model daha doğru seçimdir.",
+            "MLflow'da Aç ile turları seçip Compare'e bas; aynı koşunun turları "
+            "ortak kiyas_id etiketini taşır.",
+        ],
+    },
+    {
         "anahtar": "model_export",
         "ad": "Model Export",
         "amblem": "⇥",

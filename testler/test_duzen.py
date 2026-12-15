@@ -36,6 +36,7 @@ BASLAT = {
     "egitim":            "start_btn",
     "hata_analizi":      "active_btn",
     "model_karsilastir": "start_btn",
+    "dogruluk_kiyasi":   "start_btn",
     "model_export":      "export_btn",
 }
 
