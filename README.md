@@ -576,6 +576,48 @@ o modelin video üzerindeki davranış dökümüdür.
 
 ![Model Karşılaştır](gorseller/model_karsilastir.png)
 
+### ◎ Doğruluk Kıyası — iki veya daha fazla modeli kıyasla, sunum raporu ve MLflow'a yaz
+
+Model Karşılaştır "hangisi daha çok tespit etti" sorusunu cevaplar; bu araç "hangisi **doğru**
+tespit etti" sorusunu. **Sayı sınırı olmadan** istenen kadar `.pt` eklenir; iki kipte çalışır:
+
+| | `data.yaml` seçili | `data.yaml` boş |
+|---|---|---|
+| Kaynak | Her model aynı veride, aynı ayarla ultralytics `val()` ile ölçülür | Ultralytics'in her `.pt` içine yazdığı eğitim sonucu (`train_metrics`) ve epoch eğrileri (`train_results`) |
+| Ne kadar adil | Birebir kıyas | Her model **kendi** val setinde ölçülmüştür — hızlı ön bakış; rapor bunu açıkça yazar |
+| Ek çıktı | Sınıf bazında mAP, karışıklık matrisi ve PR eğrisi | — |
+
+Her iki kipte:
+
+- **Özet** — mAP50, mAP50-95, kesinlik, duyarlılık, F1, ms/görsel, imgsz, parametre sayısı ve
+  dosya boyutu; her sütunun en iyisi vurgulu, satırlar mAP50-95'e göre sıralı.
+- **Her model kendi eğitim boyutunda** ölçülür (varsayılan) — 1280 ile eğitilmiş modeli 640'ta
+  ölçmek onu haksız yere kötü gösterir. Kapatılırsa ortak imgsz kullanılır.
+- **Adil hız** — her model ölçülmeden önce ısıtılır; listedeki sıra süreyi etkilemez.
+- **Sınıf kapsamı** — bir modelin bilip ötekinin bilmediği sınıflar ("Leke") rapora yazılır.
+
+**Sınıf eşleme.** Modelin sınıf listesi veriden farklıysa (sayı ya da sıra) ultralytics sınıf
+numaralarını doğrudan karşılaştırdığı için ölçüm sessizce yanlış çıkar — modelde 1 = "Leke",
+veride 1 = "Makine_1" olabilir. Araç etiketleri **adla** modelin sırasına çevirip geçici bir veri
+görünümü kurar (görseller kopyalanmaz, bağ verilir); modelin bilmediği sınıflar değerlendirme
+dışında kalır ve not sütununa yazılır.
+
+**Sunum raporu.** Her koşu çıktı klasöründe `kiyas_<zaman>/` altında toplanır: `rapor.html`
+(özet tablo, çubuk grafikler, epoch eğrisi, model künyeleri, doğrulama grafikleri — hepsi dosyanın
+içinde; e-postayla gönderilebilir, yazdırılabilir), `rapor.csv`, `rapor.txt` ve model başına
+grafik klasörleri. **Raporu Aç** düğmesi tarayıcıda açar.
+
+**MLflow ile kıyas.** "MLflow'a da kaydet" işaretliyse her model `boxify-dogruluk-kiyasi`
+deneyine ayrı bir tur olarak yazılır: parametreler (mimari, eğitim verisi, imgsz…), genel ve
+sınıf bazında metrikler, **epoch eğrileri adımlı metrik olarak** (turlar seçilince üst üste
+çizilir) ve doğrulama grafikleri. Koşunun tamamı ayrıca bir `…_OZET` turuna HTML raporla birlikte
+yazılır. Aynı koşunun turları ortak `kiyas_id` etiketini taşır. **MLflow'da Aç** düğmesi yerel bir
+`mlflow ui` başlatıp tarayıcıda açar. Elle açmak için:
+
+```bash
+mlflow ui --backend-store-uri sqlite:///<çıktı>/mlflow/mlflow.db
+```
+
 ### ⇥ Model Export — dağıtım biçimine çevir, hız ve sapmayı ölç
 
 Eğitilen modeli **ONNX / TensorRT / OpenVINO**'ya aktarır; ısınmalı hız ölçümü yapar

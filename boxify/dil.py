@@ -201,6 +201,7 @@ SOZLUK = {
     "Eğitim": "Training",
     "Hata Analizi": "Error Analysis",
     "Model Karşılaştır": "Model Comparison",
+    "Doğruluk Kıyası": "Accuracy Comparison",
 
     # ── Araç kaydı: özetler ──
     "Videodan işe yarayan zaman aralıklarını kes":
@@ -1337,6 +1338,120 @@ SOZLUK = {
 
     # ── Veri Birleştir ──
     "⇉  Veri Setlerini Birleştir…": "⇉  Merge Datasets…",
+    # ── Doğruluk Kıyası ──
+    "İki veya daha fazla modeli kıyasla, sunum raporu ve MLflow'a yaz":
+        "Compare two or more models, write a presentation report and log to MLflow",
+    "Sınırsız sayıda .pt modelini kıyaslar: data.yaml verilirse aynı "
+    "veride ölçer (sınıflar adla eşlenir), verilmezse modellerin içindeki "
+    "eğitim kayıtlarını kıyaslar. mAP, kesinlik, duyarlılık, hız ve "
+    "model künyesini tek dosyalık HTML rapora ve MLflow'a yazar.":
+        "Compares any number of .pt models: with a data.yaml it measures them on "
+        "the same data (classes matched by name), without one it compares the "
+        "training records stored inside the models. Writes mAP, precision, "
+        "recall, speed and model details to a single-file HTML report and MLflow.",
+    "Veri elinde değilse data.yaml'ı boş bırak: modellerin eğitimde "
+    "kaydettiği sonuçlar kıyaslanır — hızlı bir ön bakış, ama her model "
+    "kendi val setinde ölçüldüğünden kesin karar için ortak veriyle ölç.":
+        "No data at hand? Leave data.yaml empty: the results the models recorded "
+        "during training are compared — a quick first look, but each model was "
+        "measured on its own val set, so measure on shared data for a final call.",
+    "Son kararı 'test' bölümüyle ver: eğitimde erken durdurma 'val'e "
+    "baktığı için 'val' skoru eğitilen modelin lehine hafifçe şişer.":
+        "Make the final call on the 'test' split: early stopping watches "
+        "'val' during training, so the 'val' score is slightly inflated in "
+        "the trained model's favor.",
+    "conf'u 0.001'de bırak — mAP bütün eşiklerin ortalamasıdır, "
+    "yüksek conf bu ortalamayı yapay olarak düşürür.":
+        "Leave conf at 0.001 — mAP averages over all thresholds, and a high "
+        "conf artificially lowers that average.",
+    "Genel mAP farkı küçükse 'Sınıf bazında' sekmesine bak: senin için "
+    "önemli olan sınıfta öndeki model daha doğru seçimdir.":
+        "If the overall mAP gap is small, check the 'Per class' tab: the "
+        "model that leads on the class you care about is the better pick.",
+    "MLflow'da Aç ile turları seçip Compare'e bas; aynı koşunun turları "
+    "ortak kiyas_id etiketini taşır.":
+        "Use Open in MLflow, select the runs and press Compare; runs from "
+        "the same comparison share the kiyas_id tag.",
+    "Doğruluk Kıyası — birden çok modeli kıyasla":
+        "Accuracy Comparison — compare multiple models",
+    "Model ekle ve Başlat'a bas. data.yaml seçersen modeller aynı veride ölçülür.":
+        "Add models and press Start. With a data.yaml the models are measured on the same data.",
+    "Etiketli veri (isteğe bağlı)": "Labeled data (optional)",
+    "data.yaml — boşsa eğitim kayıtları kıyaslanır":
+        "data.yaml — if empty, training records are compared",
+    "data.yaml seçimini kaldır": "Clear the data.yaml selection",
+    "Veri seçilmedi: modellerin içine eğitimde yazılmış sonuçlar ve epoch "
+    "eğrileri kıyaslanır, hız ölçülür. Her model kendi val setinde "
+    "ölçüldüğü için birebir kıyas değildir.":
+        "No data selected: the results and epoch curves written into the models "
+        "during training are compared and speed is measured. Each model was "
+        "measured on its own val set, so this is not a like-for-like comparison.",
+    "Her modeli kendi eğitim boyutunda ölç": "Measure each model at its training size",
+    "Açıkken her model eğitildiği imgsz ile ölçülür — sahada nasıl\n"
+    "çalışacaksa öyle. 1280 ile eğitilmiş modeli 640'ta ölçmek onu\n"
+    "haksız yere kötü gösterir. Kapalıyken aşağıdaki ortak imgsz kullanılır.":
+        "When on, each model is measured at the imgsz it was trained with — the\n"
+        "way it will run in the field. Measuring a model trained at 1280 at 640\n"
+        "makes it look unfairly bad. When off, the shared imgsz below is used.",
+    "Raporu Aç": "Open Report",
+    "Tek dosyalık sunum raporunu (rapor.html) tarayıcıda açar.\n"
+    "Grafikler dosyanın içinde; e-postayla gönderilebilir.":
+        "Opens the single-file presentation report (rapor.html) in the browser.\n"
+        "The charts are embedded; it can be sent by e-mail.",
+    "Klasör": "Folder",
+    "Çıktı klasörünü dosya yöneticisinde açar": "Opens the output folder in the file manager",
+    "Eğitim kayıtları okunuyor, hız ölçülüyor…": "Reading training records, measuring speed…",
+    "Bitti. Sunum raporu için 'Raporu Aç'.": "Done. Use 'Open Report' for the presentation report.",
+    "Param. (M)": "Params (M)",
+    "Boyut (MB)": "Size (MB)",
+    "Özet": "Summary",
+    "Sınıf bazında": "Per class",
+    "Günlük": "Log",
+    "Kesinlik": "Precision",
+    "Duyarlılık": "Recall",
+    "Çıkarım (ms/görsel)": "Inference (ms/image)",
+    "Not": "Note",
+    "Etiketli veri": "Labeled data",
+    "Bölüm": "Split",
+    "Modellerin hiçbirinin eğitimde görmediği bölümü seç. Eğitimde\n"
+    "erken durdurma 'val' bölümüne bakar; son karar için 'test' daha dürüsttür.":
+        "Pick the split none of the models saw in training. Early stopping\n"
+        "watches 'val' during training; 'test' is more honest for the final call.",
+    "Sayı sınırı yok. Etiket, dosya adından üretilir.":
+        "No limit on the count. The label is derived from the file name.",
+    "+ Model Ekle…": "+ Add Model…",
+    "Ölçüm ayarları": "Measurement settings",
+    "mAP için düşük tutulmalı (0.001): eğri bütün eşiklerde çizilir.\n"
+    "Yükseltmek mAP'i yapay olarak düşürür.":
+        "Keep it low for mAP (0.001): the curve is drawn over all thresholds.\n"
+        "Raising it artificially lowers mAP.",
+    "Cihaz": "Device",
+    "FP16 (yalnız GPU)": "FP16 (GPU only)",
+    "raporun ve MLflow deposunun yazılacağı klasör":
+        "folder the report and the MLflow store are written to",
+    "MLflow'da Aç": "Open in MLflow",
+    "Çıktı klasöründeki MLflow deposuyla yerel bir 'mlflow ui' başlatır\n"
+    "ve tarayıcıda açar. Kıyas için turları seçip 'Compare'e bas.":
+        "Starts a local 'mlflow ui' on the MLflow store in the output folder\n"
+        "and opens it in the browser. Select runs and press 'Compare'.",
+    "▶  Kıyası Başlat": "▶  Start Comparison",
+    "Ölçülmekte olan model bitince durur":
+        "Stops once the model being measured finishes",
+    "Kıyas çıktı klasörü": "Comparison output folder",
+    "Tek model": "Single model",
+    "Tek model seçili: sonuç bir kıyas değil, o modelin ölçümü olur. "
+    "Yine de devam edilsin mi?":
+        "Only one model selected: the result is a measurement of that model, "
+        "not a comparison. Continue anyway?",
+    "Ölçülüyor…": "Measuring…",
+    "Şu anki model bitince durulacak…": "Will stop after the current model…",
+    "Bitti.": "Done.",
+    "Sınıf (mAP50-95)": "Class (mAP50-95)",
+    "MLflow açılamadı": "Could not open MLflow",
+    "MLflow arayüzü açılıyor…": "Opening the MLflow UI…",
+    "data.yaml'da sınıf listesi (names) bulunamadı":
+        "No class list (names) found in data.yaml",
+
     "Veri Setlerini Birleştir — sınıf eşlemeli":
         "Merge Datasets — with class mapping",
     "Kaynak veri setleri": "Source datasets",
