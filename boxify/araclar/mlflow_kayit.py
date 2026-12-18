@@ -68,10 +68,36 @@ def _duzelt(anahtar: str) -> str:
     return "".join(guvenli)[:250].strip() or "deger"
 
 
+def _serileri_yaz(mlflow, seriler: dict):
+    """Adımlı metrikleri tek tek değil toplu yaz (yüzlerce değer olabiliyor)."""
+    import math
+    import time
+    from mlflow.entities import Metric
+    from mlflow.tracking import MlflowClient
+
+    zaman = int(time.time() * 1000)
+    hepsi = []
+    for k, degerler in seriler.items():
+        for adim, v in enumerate(degerler or []):
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(v):
+                hepsi.append(Metric(_duzelt(k), v, zaman, adim))
+    tur = mlflow.active_run().info.run_id
+    istemci = MlflowClient()
+    for i in range(0, len(hepsi), 900):          # MLflow toplu sınırı 1000
+        istemci.log_batch(tur, metrics=hepsi[i:i + 900])
+
+
 def kaydet(cikti_klasoru: str, deney: str, tur_adi: str,
            parametreler: dict = None, metrikler: dict = None,
-           etiketler: dict = None, dosyalar=None) -> str:
+           etiketler: dict = None, dosyalar=None, seriler: dict = None) -> str:
     """Bir ölçüm turunu MLflow'a yaz. Dönen metin: kullanıcıya gösterilecek not.
+
+    `seriler` = {ad: [değer, …]} — adım numaralı metrik (ör. epoch başına mAP);
+    MLflow bunları çizgi grafik olarak gösterir ve turları üst üste çizer.
 
     Boş metin = kayıt yapılmadı (mlflow yok). Hata olursa hatayı anlatan bir
     metin döner ama istisna fırlatmaz — ölçüm sonucu kaybolmamalı.
@@ -106,6 +132,8 @@ def kaydet(cikti_klasoru: str, deney: str, tur_adi: str,
             for yol in (dosyalar or []):
                 if yol and os.path.exists(yol):
                     mlflow.log_artifact(yol)
+            if seriler:
+                _serileri_yaz(mlflow, seriler)
         return f"MLflow: '{deney}/{ad}' kaydedildi → {depo}"
     except Exception as e:
         return f"MLflow'a yazılamadı ({type(e).__name__}: {e}). Ölçüm sonucu etkilenmedi."

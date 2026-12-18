@@ -1339,16 +1339,22 @@ SOZLUK = {
     # ── Veri Birleştir ──
     "⇉  Veri Setlerini Birleştir…": "⇉  Merge Datasets…",
     # ── Doğruluk Kıyası ──
-    "İki veya daha fazla modeli etiketli veride ölç, MLflow'a yaz":
-        "Measure two or more models on labeled data, log to MLflow",
-    "Sınırsız sayıda .pt modelini aynı data.yaml üzerinde aynı ayarla "
-    "doğrular; mAP, kesinlik, duyarlılık ve hızı tek tabloda, sınıf "
-    "bazındaki farkları ayrı tabloda gösterir. Her model MLflow'a "
-    "ayrı bir tur olarak yazılabilir.":
-        "Validates any number of .pt models on the same data.yaml with the "
-        "same settings; shows mAP, precision, recall and speed in one table "
-        "and per-class differences in another. Each model can be logged to "
-        "MLflow as a separate run.",
+    "İki veya daha fazla modeli kıyasla, sunum raporu ve MLflow'a yaz":
+        "Compare two or more models, write a presentation report and log to MLflow",
+    "Sınırsız sayıda .pt modelini kıyaslar: data.yaml verilirse aynı "
+    "veride ölçer (sınıflar adla eşlenir), verilmezse modellerin içindeki "
+    "eğitim kayıtlarını kıyaslar. mAP, kesinlik, duyarlılık, hız ve "
+    "model künyesini tek dosyalık HTML rapora ve MLflow'a yazar.":
+        "Compares any number of .pt models: with a data.yaml it measures them on "
+        "the same data (classes matched by name), without one it compares the "
+        "training records stored inside the models. Writes mAP, precision, "
+        "recall, speed and model details to a single-file HTML report and MLflow.",
+    "Veri elinde değilse data.yaml'ı boş bırak: modellerin eğitimde "
+    "kaydettiği sonuçlar kıyaslanır — hızlı bir ön bakış, ama her model "
+    "kendi val setinde ölçüldüğünden kesin karar için ortak veriyle ölç.":
+        "No data at hand? Leave data.yaml empty: the results the models recorded "
+        "during training are compared — a quick first look, but each model was "
+        "measured on its own val set, so measure on shared data for a final call.",
     "Son kararı 'test' bölümüyle ver: eğitimde erken durdurma 'val'e "
     "baktığı için 'val' skoru eğitilen modelin lehine hafifçe şişer.":
         "Make the final call on the 'test' split: early stopping watches "
@@ -1366,10 +1372,38 @@ SOZLUK = {
     "ortak kiyas_id etiketini taşır.":
         "Use Open in MLflow, select the runs and press Compare; runs from "
         "the same comparison share the kiyas_id tag.",
-    "Doğruluk Kıyası — etiketli veride birden çok model":
-        "Accuracy Comparison — multiple models on labeled data",
-    "data.yaml seç, en az iki model ekle ve Başlat'a bas.":
-        "Pick a data.yaml, add at least two models and press Start.",
+    "Doğruluk Kıyası — birden çok modeli kıyasla":
+        "Accuracy Comparison — compare multiple models",
+    "Model ekle ve Başlat'a bas. data.yaml seçersen modeller aynı veride ölçülür.":
+        "Add models and press Start. With a data.yaml the models are measured on the same data.",
+    "Etiketli veri (isteğe bağlı)": "Labeled data (optional)",
+    "data.yaml — boşsa eğitim kayıtları kıyaslanır":
+        "data.yaml — if empty, training records are compared",
+    "data.yaml seçimini kaldır": "Clear the data.yaml selection",
+    "Veri seçilmedi: modellerin içine eğitimde yazılmış sonuçlar ve epoch "
+    "eğrileri kıyaslanır, hız ölçülür. Her model kendi val setinde "
+    "ölçüldüğü için birebir kıyas değildir.":
+        "No data selected: the results and epoch curves written into the models "
+        "during training are compared and speed is measured. Each model was "
+        "measured on its own val set, so this is not a like-for-like comparison.",
+    "Her modeli kendi eğitim boyutunda ölç": "Measure each model at its training size",
+    "Açıkken her model eğitildiği imgsz ile ölçülür — sahada nasıl\n"
+    "çalışacaksa öyle. 1280 ile eğitilmiş modeli 640'ta ölçmek onu\n"
+    "haksız yere kötü gösterir. Kapalıyken aşağıdaki ortak imgsz kullanılır.":
+        "When on, each model is measured at the imgsz it was trained with — the\n"
+        "way it will run in the field. Measuring a model trained at 1280 at 640\n"
+        "makes it look unfairly bad. When off, the shared imgsz below is used.",
+    "Raporu Aç": "Open Report",
+    "Tek dosyalık sunum raporunu (rapor.html) tarayıcıda açar.\n"
+    "Grafikler dosyanın içinde; e-postayla gönderilebilir.":
+        "Opens the single-file presentation report (rapor.html) in the browser.\n"
+        "The charts are embedded; it can be sent by e-mail.",
+    "Klasör": "Folder",
+    "Çıktı klasörünü dosya yöneticisinde açar": "Opens the output folder in the file manager",
+    "Eğitim kayıtları okunuyor, hız ölçülüyor…": "Reading training records, measuring speed…",
+    "Bitti. Sunum raporu için 'Raporu Aç'.": "Done. Use 'Open Report' for the presentation report.",
+    "Param. (M)": "Params (M)",
+    "Boyut (MB)": "Size (MB)",
     "Özet": "Summary",
     "Sınıf bazında": "Per class",
     "Günlük": "Log",

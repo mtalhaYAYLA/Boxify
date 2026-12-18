@@ -41,11 +41,34 @@ class YOLO:
         taban = os.path.basename(path)
         if "iki" in taban:
             self.names = {0: "kamyon", 1: "tir"}
+        elif "ters" in taban:
+            self.names = {0: "tir", 1: "kamyon", 2: "dorse"}
         elif "bos" in taban:
             self.names = {}
         else:
             self.names = {0: "kamyon", 1: "tir", 2: "dorse"}
         self._sayac = 0
+        iyi = "iki" in taban
+        # Eğitim kaydı: ultralytics her .pt'ye son doğrulama sonucunu ve epoch
+        # eğrilerini yazar. "kayitsiz" adlı model hazır ağırlık gibi kayıtsızdır.
+        self.ckpt = {
+            "date": "2026-12-15T04:52:35",
+            "train_args": {"imgsz": 1280 if iyi else 640, "model": "yolo26n.pt",
+                           "data": f"/sunucu/Egitim/{'veri_b' if iyi else 'veri_a'}/data.yaml",
+                           "epochs": 3},
+        }
+        if "kayitsiz" not in taban:
+            self.ckpt["train_metrics"] = {
+                "metrics/precision(B)": 0.95 if iyi else 0.90,
+                "metrics/recall(B)": 0.93 if iyi else 0.88,
+                "metrics/mAP50(B)": 0.97 if iyi else 0.92,
+                "metrics/mAP50-95(B)": 0.85 if iyi else 0.80}
+            self.ckpt["train_results"] = {
+                "epoch": [1, 2, 3],
+                "metrics/mAP50-95(B)": [0.5, 0.7, 0.85 if iyi else 0.80],
+                "metrics/mAP50(B)": [0.6, 0.8, 0.97 if iyi else 0.92],
+                "train/box_loss": [1.5, 1.1, 0.9]}
+        self.model = _Ag(2_400_000 if not iyi else 3_000_000)
 
     def predict(self, source=None, conf=0.25, iou=0.45, imgsz=640, device=None,
                 max_det=300, classes=None, half=False, agnostic_nms=False,
@@ -77,11 +100,34 @@ class YOLO:
         """
         if "bozuk" in os.path.basename(self.path):
             raise RuntimeError("bozuk model")
-        if project:
-            os.makedirs(os.path.join(project, name or "val"), exist_ok=True)
+        kayit = os.path.join(project or ".", name or "val")
+        os.makedirs(kayit, exist_ok=True)
+        if kw.get("plots"):
+            with open(os.path.join(kayit, "confusion_matrix_normalized.png"), "wb") as f:
+                f.write(_PNG)
         self.son_val = dict(data=data, split=split, **kw)
+        VAL_CAGRILARI.append(dict(model=os.path.basename(self.path), data=data, name=name, **kw))
         iyi = "iki" in os.path.basename(self.path)
-        return _DetMetrics(self.names, iyi)
+        m = _DetMetrics(self.names, iyi)
+        m.save_dir = kayit
+        return m
+
+
+VAL_CAGRILARI = []
+# 1×1 şeffaf PNG — grafik dosyası yerine
+_PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                     "1f15c4890000000d49444154789c6300010000000500010d0a2db40000"
+                     "000049454e44ae426082")
+
+
+class _Parametre:
+    def __init__(self, n): self._n = n
+    def numel(self): return self._n
+
+
+class _Ag:
+    def __init__(self, n): self._n = n
+    def parameters(self): return [_Parametre(self._n)]
 
 
 class _Metric:
