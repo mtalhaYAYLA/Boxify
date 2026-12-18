@@ -1,31 +1,30 @@
-"""Doğruluk Kıyası — iki ya da daha fazla .pt modelini etiketli veride ölçer.
+"""Doğruluk Kıyası — iki ya da daha fazla .pt modelini kıyaslar, MLflow'a yazar.
 
 Model Karşılaştır aynı videoda modelleri yan yana gösterir ama etiket
 kullanmaz: "hangisi daha çok tespit etti" sorusunu cevaplar, "hangisi
 doğru tespit etti" sorusunu cevaplayamaz. Bu araç ikinci soru için.
 
-Akış: data.yaml + bölüm (val/test) + istenen sayıda model → Başlat. Her model
-sırayla ultralytics'in `val()` çağrısıyla aynı veride, aynı ayarla ölçülür.
-Sonuç:
+İki kip (ayrıntı: kiyas_cekirdek.py):
 
-  * Özet tablosu   — mAP50, mAP50-95, kesinlik, duyarlılık, F1, çıkarım süresi;
-                     her sütunun en iyisi vurgulanır.
-  * Sınıf bazında  — her sınıf için model başına mAP50-95: "genelde iyi ama
-                     şu sınıfta kötü" durumunu tek bakışta gösterir.
-  * Rapor          — metin özet; çıktı klasörüne CSV ve TXT olarak da yazılır.
+* **data.yaml seçili** — her model aynı veride, aynı ayarla `val()` ile
+  ölçülür. Sınıf listesi veriden farklı olan modellerin etiketleri adla
+  eşlenir; yoksa "Leke" ile "Makine_1" aynı numarayı paylaşıp ölçümü
+  sessizce bozardı. Doğrulama grafikleri (karışıklık matrisi, PR eğrisi)
+  saklanır.
+* **data.yaml boş** — modellerin içine eğitimde yazılmış son sonuçlar ve
+  epoch eğrileri kıyaslanır, hız veri gerekmeden ölçülür. Rapor bunun
+  birebir kıyas olmadığını açıkça yazar.
 
-MLflow kutusu işaretliyse her model ayrı bir tur olarak "boxify-dogruluk-kiyasi"
-deneyine yazılır. Ayrı tur, çünkü MLflow'un kıyas ekranı turları yan yana koyar.
-Aynı koşudan çıkan turlar ortak bir `kiyas_id` etiketi taşır; MLflow'da
-`tags.kiyas_id = "…"` ile süzülüp birlikte seçilebilir.
+Her koşu çıktı klasöründe `kiyas_<zaman>/` altında: tek dosyalık sunum raporu
+(rapor.html, grafikler gömülü), CSV, TXT ve model başına grafikler.
 
-Sınıf uyumu: model başka sınıf listesiyle eğitildiyse (sayı ya da sıra farklı)
-ölçüm anlamsız olur — sınıf 0'ın adı modelde "kamyon", veride "tır" olabilir.
-Bu durum koşu durdurulmadan tabloya ve rapora uyarı olarak yazılır.
+MLflow kutusu işaretliyse her model "boxify-dogruluk-kiyasi" deneyine ayrı bir
+tur olarak (epoch eğrileri adımlı metrik, grafikler ürün olarak) ve koşunun
+tamamı bir "ÖZET" turu olarak (HTML rapor ürünüyle) yazılır. Aynı koşunun
+turları ortak `kiyas_id` etiketini taşır.
 
 Bağımlılık: PyQt5, ultralytics, PyYAML. MLflow isteğe bağlı.
 """
-import csv
 import os
 import shutil
 import socket
@@ -48,195 +47,13 @@ from ..tema import STYLE  # noqa: F401 — tek başına çalışırken tema bura
 from .mlflow_kayit import (onay_kutusu, kaydet as mlflow_kaydet, mlflow_var,
                            izleme_adresi, kayit_ipucu)
 from .model_bilgi import cihaz_combo_doldur
+from .kiyas_cekirdek import (  # noqa: F401 — testler buradan da içe aktarıyor
+    SUTUNLAR, KUNYE, veri_siniflari, sinif_uyumu, etiketler_uret, metrikleri_cikar,
+    en_iyiler, csv_yaz, rapor_metni, html_rapor, model_kunyesi, egitim_kaydi,
+    hiz_olc, eslemeli_veri_kur, grafikleri_kopyala, guvenli_ad)
 
 DENEY = "boxify-dogruluk-kiyasi"
-
-# (anahtar, başlık, büyük-olan-iyi-mi)
-SUTUNLAR = [
-    ("map50", "mAP50", True),
-    ("map", "mAP50-95", True),
-    ("kesinlik", "Kesinlik", True),
-    ("duyarlilik", "Duyarlılık", True),
-    ("f1", "F1", True),
-    ("cikarim_ms", "Çıkarım (ms/görsel)", False),
-]
 VURGU = "#dbe8f5"
-
-
-# ─────────────────────────────────────────────── saf yardımcılar (Qt'siz)
-
-def veri_siniflari(yaml_yolu: str) -> dict:
-    """data.yaml'daki sınıf adları → {id: ad}. Okunamazsa boş sözlük."""
-    try:
-        import yaml
-        with open(yaml_yolu, encoding="utf-8") as f:
-            veri = yaml.safe_load(f) or {}
-    except Exception:
-        return {}
-    adlar = veri.get("names") or {}
-    if isinstance(adlar, list):
-        return {i: str(a) for i, a in enumerate(adlar)}
-    if isinstance(adlar, dict):
-        try:
-            return {int(k): str(v) for k, v in adlar.items()}
-        except (TypeError, ValueError):
-            return {}
-    return {}
-
-
-def sinif_uyumu(model_siniflari: dict, veri_siniflari_: dict) -> str:
-    """Boş metin = uyumlu. Değilse kullanıcıya gösterilecek kısa uyarı."""
-    if not model_siniflari or not veri_siniflari_:
-        return ""
-    m = [model_siniflari[k] for k in sorted(model_siniflari)]
-    v = [veri_siniflari_[k] for k in sorted(veri_siniflari_)]
-    if m == v:
-        return ""
-    if sorted(m) == sorted(v):
-        return "sınıf sırası veriden farklı — ölçüm güvenilmez"
-    if len(m) != len(v):
-        return f"sınıf sayısı farklı (model {len(m)}, veri {len(v)})"
-    return "sınıf adları veriden farklı"
-
-
-def etiketler_uret(yollar: list) -> list:
-    """Model yollarından okunur, birbirinden ayrılan etiketler üretir.
-
-    Eğitim çıktıları hep `…/<koşu>/weights/best.pt` adını taşıdığından
-    yalnızca dosya adı ("best") kıyasta işe yaramaz; aynı ad tekrar ederse
-    koşu klasörünün adı da eklenir ("egitim3/best").
-    """
-    kok = [os.path.splitext(os.path.basename(y))[0] for y in yollar]
-    out = []
-    for y, ad in zip(yollar, kok):
-        if kok.count(ad) > 1:
-            ust = os.path.dirname(os.path.abspath(y))
-            if os.path.basename(ust) == "weights":
-                ust = os.path.dirname(ust)
-            ad = f"{os.path.basename(ust)}/{ad}"
-        out.append(ad)
-    # hâlâ çakışan varsa sıra numarası ekle
-    gorulen, sonuc = {}, []
-    for ad in out:
-        gorulen[ad] = gorulen.get(ad, 0) + 1
-        sonuc.append(ad if gorulen[ad] == 1 else f"{ad} ({gorulen[ad]})")
-    return sonuc
-
-
-def _f1(p: float, r: float) -> float:
-    return 2 * p * r / (p + r) if (p + r) > 0 else 0.0
-
-
-def metrikleri_cikar(metrics) -> dict:
-    """ultralytics DetMetrics → düz sözlük (Qt ve MLflow için)."""
-    box = metrics.box
-    p, r = float(box.mp), float(box.mr)
-    hiz = dict(getattr(metrics, "speed", None) or {})
-    names = dict(getattr(metrics, "names", None) or {})
-    adetler = getattr(metrics, "nt_per_class", None)
-    sinif = {}
-    indeksler = getattr(box, "ap_class_index", None)   # numpy dizisi: `or` kullanma
-    for j, c in enumerate([] if indeksler is None else list(indeksler)):
-        cp, cr, ap50, ap = (float(x) for x in box.class_result(j))
-        ad = str(names.get(int(c), int(c)))
-        sinif[ad] = {"kesinlik": cp, "duyarlilik": cr, "map50": ap50, "map": ap}
-        if adetler is not None and int(c) < len(adetler):
-            sinif[ad]["ornek"] = int(adetler[int(c)])
-    return {
-        "map50": float(box.map50),
-        "map": float(box.map),
-        "kesinlik": p,
-        "duyarlilik": r,
-        "f1": _f1(p, r),
-        "onisleme_ms": float(hiz.get("preprocess", 0.0)),
-        "cikarim_ms": float(hiz.get("inference", 0.0)),
-        "sonislem_ms": float(hiz.get("postprocess", 0.0)),
-        "sinif": sinif,
-    }
-
-
-def en_iyiler(sonuclar: list) -> dict:
-    """Her sütun için en iyi modelin etiketi. Hatalı sonuçlar sayılmaz."""
-    gecerli = [s for s in sonuclar if not s.get("hata")]
-    out = {}
-    for anahtar, _b, buyuk_iyi in SUTUNLAR:
-        adaylar = [s for s in gecerli if s.get(anahtar) is not None]
-        if len(adaylar) < 2:
-            continue
-        sec = max if buyuk_iyi else min
-        out[anahtar] = sec(adaylar, key=lambda s: s[anahtar])["etiket"]
-    return out
-
-
-def csv_yaz(sonuclar: list, yol: str):
-    """Özet + sınıf bazında satırlar tek CSV'de (Excel'de süzülebilsin diye)."""
-    with open(yol, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["model", "sinif", "map50", "map50_95", "kesinlik",
-                    "duyarlilik", "f1", "cikarim_ms", "uyari", "yol"])
-        for s in sonuclar:
-            if s.get("hata"):
-                w.writerow([s["etiket"], "", "", "", "", "", "", "",
-                            "HATA: " + s["hata"], s["yol"]])
-                continue
-            w.writerow([s["etiket"], "(tümü)", f"{s['map50']:.4f}", f"{s['map']:.4f}",
-                        f"{s['kesinlik']:.4f}", f"{s['duyarlilik']:.4f}",
-                        f"{s['f1']:.4f}", f"{s['cikarim_ms']:.2f}",
-                        s.get("uyari", ""), s["yol"]])
-            for ad, d in s.get("sinif", {}).items():
-                w.writerow([s["etiket"], ad, f"{d['map50']:.4f}", f"{d['map']:.4f}",
-                            f"{d['kesinlik']:.4f}", f"{d['duyarlilik']:.4f}",
-                            f"{_f1(d['kesinlik'], d['duyarlilik']):.4f}", "", "", ""])
-
-
-def rapor_metni(sonuclar: list, cfg: dict) -> str:
-    L = ["═══ DOĞRULUK KIYASI RAPORU ═══",
-         f"Veri: {cfg['veri']}   bölüm: {cfg['bolum']}",
-         f"Ayar: imgsz={cfg['imgsz']}  batch={cfg['batch']}  conf={cfg['conf']:g}  "
-         f"iou={cfg['iou']:g}  cihaz={cfg['cihaz_metin']}" + ("  FP16" if cfg.get("half") else ""),
-         ""]
-    gecerli = sorted([s for s in sonuclar if not s.get("hata")],
-                     key=lambda s: -s["map"])
-    L.append(f"{'sıra':<5s}{'model':<24s}{'mAP50':>8s}{'mAP50-95':>10s}{'P':>8s}"
-             f"{'R':>8s}{'F1':>8s}{'ms/görsel':>11s}")
-    for i, s in enumerate(gecerli, 1):
-        L.append(f"{i:<5d}{s['etiket'][:23]:<24s}{s['map50']:>8.3f}{s['map']:>10.3f}"
-                 f"{s['kesinlik']:>8.3f}{s['duyarlilik']:>8.3f}{s['f1']:>8.3f}"
-                 f"{s['cikarim_ms']:>11.1f}")
-    if len(gecerli) >= 2:
-        bas, iki = gecerli[0], gecerli[1]
-        L += ["", f"En iyi (mAP50-95): {bas['etiket']} — ikinciden "
-                  f"{(bas['map'] - iki['map']) * 100:+.1f} puan önde."]
-        if abs(bas["map"] - iki["map"]) < 0.005:
-            L.append("Fark 0.5 puanın altında: bu veri büyüklüğünde gürültü "
-                     "sayılabilir; hız ya da sınıf bazındaki farka göre seç.")
-        hizli = min(gecerli, key=lambda s: s["cikarim_ms"])
-        if hizli is not bas and hizli["cikarim_ms"] > 0:
-            L.append(f"En hızlı: {hizli['etiket']} ({hizli['cikarim_ms']:.1f} ms/görsel, "
-                     f"en iyiden {bas['cikarim_ms'] / hizli['cikarim_ms']:.1f}× hızlı).")
-
-        # Sınıf bazında kazananlar: genel sıralamayla çelişen sınıfları göster
-        siniflar = sorted({ad for s in gecerli for ad in s.get("sinif", {})})
-        celisen = []
-        for ad in siniflar:
-            olan = [s for s in gecerli if ad in s.get("sinif", {})]
-            if len(olan) < 2:
-                continue
-            kaz = max(olan, key=lambda s: s["sinif"][ad]["map"])
-            if kaz is not bas:
-                celisen.append(f"  {ad}: {kaz['etiket']} "
-                               f"({kaz['sinif'][ad]['map']:.3f} > "
-                               f"{bas['sinif'].get(ad, {}).get('map', 0):.3f})")
-        if celisen:
-            L += ["", "En iyi modelin geride kaldığı sınıflar (mAP50-95):"] + celisen
-
-    uyarilar = [s for s in sonuclar if s.get("uyari")]
-    hatalar = [s for s in sonuclar if s.get("hata")]
-    if uyarilar or hatalar:
-        L += ["", "Notlar:"]
-        L += [f"  ⚠ {s['etiket']}: {s['uyari']}" for s in uyarilar]
-        L += [f"  ✗ {s['etiket']}: {s['hata']}" for s in hatalar]
-    return "\n".join(L)
 
 
 def bos_port() -> int:
@@ -250,24 +67,33 @@ def bos_port() -> int:
 # ─────────────────────────────────────────────── iş parçacığı
 
 class KiyasWorker(QThread):
-    """Modelleri sırayla aynı veride `val()` ile ölçer."""
+    """Modelleri sırayla ölçer (ya da eğitim kaydını okur), raporu yazar.
+
+    MLflow yazımı da burada yapılıyor: epoch serileri ve grafik dosyalarıyla
+    birlikte bir tur saniyeler sürebiliyor, arayüz iş parçacığında olsa
+    pencere o sürede donardı.
+    """
     model_bitti = pyqtSignal(dict)       # tek modelin sonucu
     ilerleme = pyqtSignal(int, int)      # biten, toplam
     log = pyqtSignal(str)
+    raporlar = pyqtSignal(dict)          # {"metin", "html", "csv", "txt", "klasor"}
 
     def __init__(self, cfg: dict):
         super().__init__()
         self.cfg = cfg
         self._iptal = False
+        self.sonuclar = []
 
     def iptal(self):
         self._iptal = True
 
-    def _val_ayarlari(self, gecici: str, ad: str) -> dict:
+    # ── ayarlar
+    def _val_ayarlari(self, gecici: str, ad: str, veri: str, imgsz: int,
+                      grafik: bool = True) -> dict:
         cfg = self.cfg
-        kw = dict(data=cfg["veri"], split=cfg["bolum"], imgsz=cfg["imgsz"],
+        kw = dict(data=veri, split=cfg["bolum"], imgsz=imgsz,
                   batch=cfg["batch"], conf=cfg["conf"], iou=cfg["iou"],
-                  plots=False, save_json=False,
+                  plots=grafik, save_json=False,
                   verbose=False, project=gecici, name=ad, exist_ok=True)
         # half yalnız istenince: yeni ultralytics kapalıyken bile verilmesini
         # "eskidi" uyarısıyla karşılıyor
@@ -292,9 +118,67 @@ class KiyasWorker(QThread):
             return
         self.log.emit("Isınma turu (hız ölçümü adil olsun diye, sonuç atılır)…")
         try:
-            YOLO(self.cfg["modeller"][0][1]).val(**self._val_ayarlari(gecici, "isinma"))
+            model = YOLO(self.cfg["modeller"][0][1])
+            imgsz = self._imgsz(model_kunyesi(model, self.cfg["modeller"][0][1]))
+            model.val(**self._val_ayarlari(gecici, "isinma", self.cfg["veri"], imgsz, False))
         except Exception:
             pass
+
+    def _imgsz(self, kunye: dict) -> int:
+        if self.cfg.get("model_imgsz") and kunye.get("imgsz_egitim"):
+            return int(kunye["imgsz_egitim"])
+        return int(self.cfg["imgsz"])
+
+    # ── tek model
+    def _bir_model(self, YOLO, i: int, etiket: str, yol: str, gecici: str,
+                   veri_adlari: dict) -> dict:
+        cfg = self.cfg
+        sonuc = {"etiket": etiket, "yol": yol}
+        model = YOLO(yol)
+        adlar = {int(k): str(v) for k, v in (model.names or {}).items()}
+        sonuc["siniflar"] = [adlar[k] for k in sorted(adlar)]
+        kunye = model_kunyesi(model, yol)
+        sonuc.update(kunye)
+        kayit = egitim_kaydi(getattr(model, "ckpt", None))
+        if kayit.get("seriler"):
+            sonuc["seriler"] = kayit["seriler"]
+        imgsz = self._imgsz(kunye)
+        sonuc["imgsz"] = imgsz
+
+        if cfg["kip"] == "kayit":
+            if not kayit.get("son"):
+                raise ValueError("modelin içinde eğitim kaydı yok — ölçmek için data.yaml seç")
+            sonuc.update(kayit["son"])
+            sonuc["kaynak"] = "egitim_kaydi"
+            veri = kunye.get("egitim_verisi")
+            if veri:
+                ad = os.path.basename(os.path.dirname(str(veri))) or str(veri)
+                sonuc["not"] = f"eğitim kaydı · veri: {ad}"
+            self.log.emit(f"  hız ölçülüyor (imgsz={imgsz})…")
+            sonuc["cikarim_ms"] = hiz_olc(model, imgsz, cfg.get("cihaz"), cfg.get("half"))
+            return sonuc
+
+        veri_yaml = cfg["veri"]
+        fark = sinif_uyumu(adlar, veri_adlari)
+        if fark:
+            try:
+                veri_yaml, disarida = eslemeli_veri_kur(
+                    cfg["veri"], cfg["bolum"], adlar, os.path.join(gecici, f"veri{i}"))
+                notu = f"{fark}; sınıflar adla eşlendi"
+                if disarida:
+                    notu += f"; modelin bilmediği, değerlendirme dışı: {', '.join(disarida)}"
+                sonuc["not"] = notu
+                self.log.emit(f"  {notu}")
+            except Exception as e:
+                sonuc["uyari"] = f"{fark}; eşleme yapılamadı ({e}) — ölçüm güvenilmez"
+                self.log.emit(f"  ⚠ {sonuc['uyari']}")
+        metrics = model.val(**self._val_ayarlari(gecici, f"m{i}", veri_yaml, imgsz))
+        sonuc.update(metrikleri_cikar(metrics))
+        sonuc["kaynak"] = "olcum"
+        kaynak = str(getattr(metrics, "save_dir", "") or os.path.join(gecici, f"m{i}"))
+        sonuc["grafikler"] = grafikleri_kopyala(
+            kaynak, os.path.join(cfg["kiyas_klasoru"], guvenli_ad(etiket)))
+        return sonuc
 
     def run(self):
         cfg = self.cfg
@@ -302,41 +186,118 @@ class KiyasWorker(QThread):
             from ultralytics import YOLO
         except Exception as e:
             for etiket, yol in cfg["modeller"]:
-                self.model_bitti.emit({"etiket": etiket, "yol": yol,
-                                       "hata": f"ultralytics yüklenemedi: {e}"})
+                s = {"etiket": etiket, "yol": yol, "hata": f"ultralytics yüklenemedi: {e}"}
+                self.sonuclar.append(s)
+                self.model_bitti.emit(s)
             return
-        veri_adlari = veri_siniflari(cfg["veri"])
+        os.makedirs(cfg["kiyas_klasoru"], exist_ok=True)
+        veri_adlari = veri_siniflari(cfg["veri"]) if cfg["kip"] == "olcum" else {}
         gecici = tempfile.mkdtemp(prefix="boxify_kiyas_")
         try:
-            self._isit(YOLO, gecici)
+            if cfg["kip"] == "olcum":
+                self._isit(YOLO, gecici)
+            else:
+                self.log.emit("data.yaml yok: modellerin içindeki eğitim kayıtları kıyaslanıyor.")
             toplam = len(cfg["modeller"])
             for i, (etiket, yol) in enumerate(cfg["modeller"]):
                 if self._iptal:
                     self.log.emit("İptal edildi; kalan modeller ölçülmedi.")
                     break
-                self.log.emit(f"[{i + 1}/{toplam}] {etiket} ölçülüyor…")
+                self.log.emit(f"[{i + 1}/{toplam}] {etiket}…")
                 self.ilerleme.emit(i, toplam)
-                sonuc = {"etiket": etiket, "yol": yol}
                 t0 = time.time()
                 try:
-                    model = YOLO(yol)
-                    adlar = {int(k): str(v) for k, v in (model.names or {}).items()}
-                    uyari = sinif_uyumu(adlar, veri_adlari)
-                    if uyari:
-                        sonuc["uyari"] = uyari
-                        self.log.emit(f"  ⚠ {uyari}")
-                    kw = self._val_ayarlari(gecici, f"m{i}")
-                    metrics = model.val(**kw)
-                    sonuc.update(metrikleri_cikar(metrics))
+                    sonuc = self._bir_model(YOLO, i, etiket, yol, gecici, veri_adlari)
                     self.log.emit(f"  mAP50-95={sonuc['map']:.3f}  mAP50={sonuc['map50']:.3f}  "
+                                  f"{sonuc.get('cikarim_ms') or 0:.1f} ms/görsel  "
                                   f"({time.time() - t0:.1f} sn)")
                 except Exception as e:
-                    sonuc["hata"] = f"{type(e).__name__}: {e}"
+                    sonuc = {"etiket": etiket, "yol": yol, "hata": f"{type(e).__name__}: {e}"}
                     self.log.emit(f"  ✗ {sonuc['hata']}")
+                self.sonuclar.append(sonuc)
                 self.model_bitti.emit(sonuc)
+                self._mlflow_model(sonuc)
             self.ilerleme.emit(toplam, toplam)
         finally:
             shutil.rmtree(gecici, ignore_errors=True)
+        self._raporla()
+
+    # ── çıktılar
+    def _raporla(self):
+        cfg, klasor = self.cfg, self.cfg["kiyas_klasoru"]
+        out = {"klasor": klasor, "metin": ""}
+        if not self.sonuclar:
+            self.raporlar.emit(out)
+            return
+        out["metin"] = rapor_metni(self.sonuclar, cfg)
+        try:
+            out["csv"] = os.path.join(klasor, "rapor.csv")
+            csv_yaz(self.sonuclar, out["csv"])
+            out["txt"] = os.path.join(klasor, "rapor.txt")
+            with open(out["txt"], "w", encoding="utf-8") as f:
+                f.write(out["metin"] + "\n")
+            out["html"] = html_rapor(self.sonuclar, cfg, os.path.join(klasor, "rapor.html"))
+            self.log.emit(f"Rapor yazıldı → {klasor}")
+        except OSError as e:
+            self.log.emit(f"Rapor yazılamadı: {e}")
+        self._mlflow_ozet(out)
+        self.raporlar.emit(out)
+
+    def _mlflow_model(self, s: dict):
+        cfg = self.cfg
+        if not cfg.get("mlflow") or s.get("hata"):
+            return
+        metrikler = {"map50": s["map50"], "map50_95": s["map"], "kesinlik": s["kesinlik"],
+                     "duyarlilik": s["duyarlilik"], "f1": s["f1"]}
+        for k in ("cikarim_ms", "onisleme_ms", "sonislem_ms", "param_m", "boyut_mb"):
+            if s.get(k) is not None:
+                metrikler[k] = s[k]
+        for ad, d in s.get("sinif", {}).items():
+            metrikler[f"sinif/{ad}/map50_95"] = d["map"]
+            metrikler[f"sinif/{ad}/map50"] = d["map50"]
+        parametreler = {"model": s["etiket"], "model_yolu": s["yol"], "kip": cfg["kip"],
+                        "imgsz": s.get("imgsz"), "sinif_sayisi": len(s.get("siniflar") or []),
+                        "siniflar": ", ".join(s.get("siniflar") or [])}
+        for k, ad in (("mimari", "mimari"), ("egitim_verisi", "egitim_verisi"),
+                      ("tarih", "egitim_tarihi"), ("epoch", "egitim_epoch"),
+                      ("imgsz_egitim", "egitim_imgsz")):
+            if s.get(k):
+                parametreler[ad] = s[k]
+        if cfg["kip"] == "olcum":
+            parametreler.update({"veri": cfg["veri"], "bolum": cfg["bolum"],
+                                 "batch": cfg["batch"], "conf": cfg["conf"], "iou": cfg["iou"],
+                                 "cihaz": cfg["cihaz_metin"], "half": cfg["half"]})
+        etiketler = {"arac": "dogruluk_kiyasi", "kiyas_id": cfg["kiyas_id"],
+                     "kaynak": s.get("kaynak", "")}
+        if s.get("not"):
+            etiketler["not"] = s["not"]
+        if s.get("uyari"):
+            etiketler["uyari"] = s["uyari"]
+        notu = mlflow_kaydet(cfg["cikti"], DENEY, f"{cfg['kiyas_id']}_{s['etiket']}",
+                             parametreler=parametreler, metrikler=metrikler,
+                             etiketler=etiketler, dosyalar=s.get("grafikler"),
+                             seriler=s.get("seriler"))
+        if notu:
+            self.log.emit(notu)
+
+    def _mlflow_ozet(self, raporlar: dict):
+        cfg = self.cfg
+        gecerli = [s for s in self.sonuclar if not s.get("hata")]
+        if not cfg.get("mlflow") or not gecerli:
+            return
+        en = max(gecerli, key=lambda s: s["map"])
+        notu = mlflow_kaydet(
+            cfg["cikti"], DENEY, f"{cfg['kiyas_id']}_OZET",
+            parametreler={"kip": cfg["kip"], "model_sayisi": len(gecerli),
+                          "modeller": ", ".join(s["etiket"] for s in gecerli),
+                          "en_iyi_model": en["etiket"],
+                          **({"veri": cfg["veri"], "bolum": cfg["bolum"]}
+                             if cfg["kip"] == "olcum" else {})},
+            metrikler={"en_iyi_map50_95": en["map"]},
+            etiketler={"arac": "dogruluk_kiyasi", "kiyas_id": cfg["kiyas_id"], "tur": "ozet"},
+            dosyalar=[raporlar.get(k) for k in ("html", "csv", "txt")])
+        if notu:
+            self.log.emit(notu)
 
 
 # ─────────────────────────────────────────────── pencere
@@ -344,13 +305,13 @@ class KiyasWorker(QThread):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Doğruluk Kıyası — etiketli veride birden çok model")
+        self.setWindowTitle("Doğruluk Kıyası — birden çok modeli kıyasla")
         self.setMinimumSize(1100, 700)
         self._out_dir = ""
         self._worker = None
         self._sonuclar = []
         self._cfg = {}
-        self._kiyas_id = ""
+        self._raporlar = {}
         self._mlflow_ui = None
         self._build_ui()
         self._build_menu()
@@ -371,14 +332,13 @@ class MainWindow(QMainWindow):
         self.status = QStatusBar()
         self.setStatusBar(self.status)
         self.status.showMessage(
-            "data.yaml seç, en az iki model ekle ve Başlat'a bas.")
+            "Model ekle ve Başlat'a bas. data.yaml seçersen modeller aynı veride ölçülür.")
 
     def _build_center(self) -> QWidget:
         self.tabs = QTabWidget()
-
-        self.ozet_tablo = QTableWidget(0, len(SUTUNLAR) + 2)
+        self.ozet_tablo = QTableWidget(0, 1 + len(SUTUNLAR) + len(KUNYE) + 1)
         self.ozet_tablo.setHorizontalHeaderLabels(
-            ["Model"] + [b for _a, b, _i in SUTUNLAR] + ["Not"])
+            ["Model"] + [b for _a, b, _i in SUTUNLAR] + [b for _a, b in KUNYE] + ["Not"])
         self._tablo_ayarla(self.ozet_tablo)
         self.tabs.addTab(self.ozet_tablo, "Özet")
 
@@ -423,33 +383,11 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(8, 8, 8, 8)
         v.setSpacing(10)
 
-        # ── veri
-        grp = QGroupBox("Etiketli veri")
-        g = QVBoxLayout(grp)
-        self.veri_edit = QLineEdit()
-        self.veri_edit.setPlaceholderText("data.yaml")
-        g.addLayout(self._dosya_satiri(self.veri_edit, self._veri_sec))
-        h = QHBoxLayout()
-        h.addWidget(QLabel("Bölüm"))
-        self.bolum_combo = QComboBox()
-        self.bolum_combo.addItem("val", "val")
-        self.bolum_combo.addItem("test", "test")
-        self.bolum_combo.setToolTip(
-            "Modellerin hiçbirinin eğitimde görmediği bölümü seç. Eğitimde\n"
-            "erken durdurma 'val' bölümüne bakar; son karar için 'test' daha dürüsttür.")
-        h.addWidget(self.bolum_combo, 1)
-        g.addLayout(h)
-        self.veri_bilgi = QLabel("Sınıflar: —")
-        self.veri_bilgi.setWordWrap(True)
-        self.veri_bilgi.setStyleSheet("color:#6b7686; font-size:11px;")
-        g.addWidget(self.veri_bilgi)
-        v.addWidget(grp)
-
-        # ── modeller
+        # ── modeller (asıl girdi, en üstte)
         grp = QGroupBox("Modeller")
         g = QVBoxLayout(grp)
         self.model_list = QListWidget()
-        self.model_list.setMinimumHeight(140)
+        self.model_list.setMinimumHeight(120)
         self.model_list.setToolTip("Sayı sınırı yok. Etiket, dosya adından üretilir.")
         g.addWidget(self.model_list)
         h = QHBoxLayout()
@@ -462,9 +400,47 @@ class MainWindow(QMainWindow):
         g.addLayout(h)
         v.addWidget(grp)
 
+        # ── veri (isteğe bağlı)
+        grp = QGroupBox("Etiketli veri (isteğe bağlı)")
+        g = QVBoxLayout(grp)
+        self.veri_edit = QLineEdit()
+        self.veri_edit.setPlaceholderText("data.yaml — boşsa eğitim kayıtları kıyaslanır")
+        h = self._dosya_satiri(self.veri_edit, self._veri_sec)
+        self.veri_temizle_btn = QPushButton("×")
+        self.veri_temizle_btn.setFixedWidth(30)
+        # temanın düğme iç boşluğu 30 px'lik düğmede metni tamamen kesiyordu
+        self.veri_temizle_btn.setStyleSheet("padding:0px; font-size:15px;")
+        self.veri_temizle_btn.setToolTip("data.yaml seçimini kaldır")
+        self.veri_temizle_btn.clicked.connect(self._veri_temizle)
+        h.addWidget(self.veri_temizle_btn)
+        g.addLayout(h)
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Bölüm"))
+        self.bolum_combo = QComboBox()
+        self.bolum_combo.addItem("val", "val")
+        self.bolum_combo.addItem("test", "test")
+        self.bolum_combo.setToolTip(
+            "Modellerin hiçbirinin eğitimde görmediği bölümü seç. Eğitimde\n"
+            "erken durdurma 'val' bölümüne bakar; son karar için 'test' daha dürüsttür.")
+        h.addWidget(self.bolum_combo, 1)
+        g.addLayout(h)
+        self.veri_bilgi = QLabel()
+        self.veri_bilgi.setWordWrap(True)
+        self.veri_bilgi.setStyleSheet("color:#6b7686; font-size:11px;")
+        g.addWidget(self.veri_bilgi)
+        v.addWidget(grp)
+
         # ── ölçüm ayarları
         grp = QGroupBox("Ölçüm ayarları")
         g = QVBoxLayout(grp)
+        self.model_imgsz_chk = QCheckBox("Her modeli kendi eğitim boyutunda ölç")
+        self.model_imgsz_chk.setChecked(True)
+        self.model_imgsz_chk.setToolTip(
+            "Açıkken her model eğitildiği imgsz ile ölçülür — sahada nasıl\n"
+            "çalışacaksa öyle. 1280 ile eğitilmiş modeli 640'ta ölçmek onu\n"
+            "haksız yere kötü gösterir. Kapalıyken aşağıdaki ortak imgsz kullanılır.")
+        self.model_imgsz_chk.toggled.connect(self._tazele)
+        g.addWidget(self.model_imgsz_chk)
         self.imgsz_spin = QSpinBox()
         self.imgsz_spin.setRange(64, 4096)
         self.imgsz_spin.setSingleStep(32)
@@ -472,7 +448,7 @@ class MainWindow(QMainWindow):
         g.addLayout(self._satir("imgsz", self.imgsz_spin))
         self.batch_spin = QSpinBox()
         self.batch_spin.setRange(1, 256)
-        self.batch_spin.setValue(16)
+        self.batch_spin.setValue(8)
         g.addLayout(self._satir("Batch", self.batch_spin))
         self.conf_spin = QDoubleSpinBox()
         self.conf_spin.setDecimals(3)
@@ -515,22 +491,32 @@ class MainWindow(QMainWindow):
         sv.addWidget(self.mlflow_chk)
 
         h = QHBoxLayout()
-        self.klasor_btn = QPushButton("Klasörü Aç")
-        self.klasor_btn.clicked.connect(self._klasor_ac)
-        h.addWidget(self.klasor_btn)
+        self.rapor_btn = QPushButton("Raporu Aç")
+        self.rapor_btn.setToolTip(
+            "Tek dosyalık sunum raporunu (rapor.html) tarayıcıda açar.\n"
+            "Grafikler dosyanın içinde; e-postayla gönderilebilir.")
+        self.rapor_btn.clicked.connect(self._rapor_ac)
+        h.addWidget(self.rapor_btn)
         self.mlflow_btn = QPushButton("MLflow'da Aç")
         self.mlflow_btn.setToolTip(
             "Çıktı klasöründeki MLflow deposuyla yerel bir 'mlflow ui' başlatır\n"
             "ve tarayıcıda açar. Kıyas için turları seçip 'Compare'e bas.")
         self.mlflow_btn.clicked.connect(self._mlflow_ac)
         h.addWidget(self.mlflow_btn)
+        self.klasor_btn = QPushButton("Klasör")
+        self.klasor_btn.setToolTip("Çıktı klasörünü dosya yöneticisinde açar")
+        self.klasor_btn.clicked.connect(self._klasor_ac)
+        h.addWidget(self.klasor_btn)
         sv.addLayout(h)
 
         self.start_btn = QPushButton("▶  Kıyası Başlat")
         self.start_btn.setMinimumHeight(38)
+        # :disabled ayrıca verilmeli — yoksa kapalı düğme de mavi görünüp
+        # "basılabilir" sanılıyordu
         self.start_btn.setStyleSheet(
-            "background:#2e6da4; color:#f5f8fb; font-weight:bold; font-size:13px;"
-            "border:1px solid #275b8c; border-radius:4px; padding:8px 12px;")
+            "QPushButton{background:#2e6da4; color:#f5f8fb; font-weight:bold; font-size:13px;"
+            "border:1px solid #275b8c; border-radius:4px; padding:8px 12px;}"
+            "QPushButton:disabled{background:#c5d0dc; color:#eef2f6; border-color:#c5d0dc;}")
         self.start_btn.clicked.connect(self._baslat)
         sv.addWidget(self.start_btn)
         h = QHBoxLayout()
@@ -572,8 +558,8 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self):
         m = self.menuBar().addMenu("Dosya")
-        for etiket, slot in (("data.yaml Seç…", self._veri_sec),
-                             ("Model Ekle…", self._model_ekle),
+        for etiket, slot in (("Model Ekle…", self._model_ekle),
+                             ("data.yaml Seç…", self._veri_sec),
                              ("Çıktı Klasörü…", self._cikti_sec)):
             a = QAction(etiket, self)
             a.triggered.connect(slot)
@@ -592,15 +578,12 @@ class MainWindow(QMainWindow):
 
     def _veri_ayarla(self, yol: str):
         self.veri_edit.setText(yol)
-        adlar = veri_siniflari(yol)
-        if adlar:
-            ozet = ", ".join(adlar[k] for k in sorted(adlar)[:30])
-            self.veri_bilgi.setText(f"{len(adlar)} sınıf: {ozet}")
-        else:
-            self.veri_bilgi.setText("data.yaml'da sınıf listesi (names) bulunamadı")
         if not self._out_dir:
-            self._out_dir = os.path.join(os.path.dirname(yol), "dogruluk_kiyasi")
-            self.out_edit.setText(self._out_dir)
+            self._cikti_ayarla(os.path.join(os.path.dirname(yol), "dogruluk_kiyasi"))
+        self._tazele()
+
+    def _veri_temizle(self):
+        self.veri_edit.clear()
         self._tazele()
 
     def _model_ekle(self):
@@ -614,8 +597,11 @@ class MainWindow(QMainWindow):
             if y and y not in mevcut:
                 it = QListWidgetItem(y)
                 it.setToolTip(y)
+                it.setData(Qt.UserRole, y)
                 self.model_list.addItem(it)
                 mevcut.add(y)
+        if yollar and not self._out_dir:
+            self._cikti_ayarla(os.path.join(os.path.dirname(yollar[0]), "dogruluk_kiyasi"))
         self._etiketleri_tazele()
         self._tazele()
 
@@ -639,19 +625,45 @@ class MainWindow(QMainWindow):
     def _cikti_sec(self):
         d = QFileDialog.getExistingDirectory(self, "Kıyas çıktı klasörü")
         if d:
-            self._out_dir = d
-            self.out_edit.setText(d)
+            self._cikti_ayarla(d)
             self._tazele()
+
+    def _cikti_ayarla(self, d: str):
+        self._out_dir = d
+        self.out_edit.setText(d)
+
+    def _kip(self) -> str:
+        return "olcum" if self.veri_edit.text() else "kayit"
 
     def _tazele(self):
         calisiyor = self._worker is not None
         n = self.model_list.count()
-        self.start_btn.setEnabled(
-            not calisiyor and n >= 1 and bool(self.veri_edit.text()) and bool(self._out_dir))
+        self.start_btn.setEnabled(not calisiyor and n >= 1 and bool(self._out_dir))
         self.kaldir_btn.setEnabled(not calisiyor and n > 0)
         self.cancel_btn.setEnabled(calisiyor)
+        self.imgsz_spin.setEnabled(not self.model_imgsz_chk.isChecked())
+        veri_var = self._kip() == "olcum"
+        self.veri_temizle_btn.setEnabled(veri_var and not calisiyor)
+        self.bolum_combo.setEnabled(veri_var)
+        for wdg in (self.batch_spin, self.conf_spin, self.iou_spin):
+            wdg.setEnabled(veri_var)
+        if veri_var:
+            adlar = veri_siniflari(self.veri_edit.text())
+            if adlar:
+                ozet = ", ".join(adlar[k] for k in sorted(adlar)[:30])
+                self.veri_bilgi.setText(f"{len(adlar)} sınıf: {ozet}")
+            else:
+                self.veri_bilgi.setText("data.yaml'da sınıf listesi (names) bulunamadı")
+        else:
+            self.veri_bilgi.setText(
+                "Veri seçilmedi: modellerin içine eğitimde yazılmış sonuçlar ve epoch "
+                "eğrileri kıyaslanır, hız ölçülür. Her model kendi val setinde "
+                "ölçüldüğü için birebir kıyas değildir.")
         db = izleme_adresi(self._out_dir)[len("sqlite:///"):] if self._out_dir else ""
         self.mlflow_btn.setEnabled(mlflow_var() and bool(db) and os.path.exists(db))
+        self.rapor_btn.setEnabled(bool(self._raporlar.get("html"))
+                                  and os.path.exists(self._raporlar.get("html", "")))
+        self.klasor_btn.setEnabled(bool(self._out_dir) and os.path.isdir(self._out_dir))
 
     # ── çalıştırma
     def _baslat(self):
@@ -663,9 +675,12 @@ class MainWindow(QMainWindow):
                 return
         os.makedirs(self._out_dir, exist_ok=True)
         yollar = self._model_yollari()
+        kiyas_id = time.strftime("%Y%m%d_%H%M%S")
         self._cfg = {
+            "kip": self._kip(),
             "veri": self.veri_edit.text(),
             "bolum": self.bolum_combo.currentData(),
+            "model_imgsz": self.model_imgsz_chk.isChecked(),
             "imgsz": self.imgsz_spin.value(),
             "batch": self.batch_spin.value(),
             "conf": self.conf_spin.value(),
@@ -674,14 +689,19 @@ class MainWindow(QMainWindow):
             "cihaz_metin": self.cihaz_combo.currentText(),
             "half": self.half_chk.isChecked(),
             "modeller": list(zip(etiketler_uret(yollar), yollar)),
+            "cikti": self._out_dir,
+            "kiyas_id": kiyas_id,
+            "kiyas_klasoru": os.path.join(self._out_dir, f"kiyas_{kiyas_id}"),
+            "mlflow": self.mlflow_chk.isChecked() and self.mlflow_chk.isEnabled(),
         }
         self._sonuclar = []
-        self._kiyas_id = time.strftime("%Y%m%d_%H%M%S")
+        self._raporlar = {}
         self.ozet_tablo.setRowCount(0)
         self.sinif_tablo.clear()
         self.sinif_tablo.setRowCount(0)
         self.sinif_tablo.setColumnCount(0)
         self.rapor_kutu.clear()
+        self.log_kutu.clear()
         self.progress.setValue(0)
         self.tabs.setCurrentIndex(0)
 
@@ -689,10 +709,12 @@ class MainWindow(QMainWindow):
         self._worker.model_bitti.connect(self._model_bitti)
         self._worker.ilerleme.connect(self._ilerleme)
         self._worker.log.connect(self._log)
+        self._worker.raporlar.connect(self._raporlar_geldi)
         self._worker.finished.connect(self._bitti)
         self._worker.start()
         self._tazele()
-        self.status.showMessage("Ölçülüyor…")
+        self.status.showMessage("Ölçülüyor…" if self._cfg["kip"] == "olcum"
+                                else "Eğitim kayıtları okunuyor, hız ölçülüyor…")
 
     def _iptal(self):
         if self._worker:
@@ -708,24 +730,16 @@ class MainWindow(QMainWindow):
     def _model_bitti(self, sonuc: dict):
         self._sonuclar.append(sonuc)
         self._ozet_doldur()
-        self._mlflowa_yaz(sonuc)
+
+    def _raporlar_geldi(self, raporlar: dict):
+        self._raporlar = raporlar
+        self.rapor_kutu.setPlainText(raporlar.get("metin", ""))
 
     def _bitti(self):
         self._worker = None
         self._sinif_doldur()
-        if self._sonuclar:
-            metin = rapor_metni(self._sonuclar, self._cfg)
-            self.rapor_kutu.setPlainText(metin)
-            try:
-                taban = os.path.join(self._out_dir, f"kiyas_{self._kiyas_id}")
-                csv_yaz(self._sonuclar, taban + ".csv")
-                with open(taban + ".txt", "w", encoding="utf-8") as f:
-                    f.write(metin + "\n")
-                self._log(f"Rapor yazıldı → {taban}.csv / .txt")
-            except OSError as e:
-                self._log(f"Rapor yazılamadı: {e}")
         self._tazele()
-        self.status.showMessage("Bitti.")
+        self.status.showMessage("Bitti. Sunum raporu için 'Raporu Aç'.")
 
     # ── tablolar
     def _hucre(self, metin, sayi=None, vurgu=False) -> QTableWidgetItem:
@@ -749,16 +763,28 @@ class MainWindow(QMainWindow):
         for r, s in enumerate(sirali):
             t.setItem(r, 0, self._hucre(s["etiket"]))
             t.item(r, 0).setToolTip(s["yol"])
-            for c, (anahtar, _b, _i) in enumerate(SUTUNLAR, 1):
-                if s.get("hata"):
+            c = 1
+            for anahtar, _b, _i in SUTUNLAR:
+                deger = s.get(anahtar)
+                if s.get("hata") or deger is None:
                     t.setItem(r, c, self._hucre("—"))
-                    continue
-                deger = s[anahtar]
-                metin = f"{deger:.1f}" if anahtar.endswith("_ms") else f"{deger:.3f}"
-                t.setItem(r, c, self._hucre(metin, deger, en.get(anahtar) == s["etiket"]))
-            notu = ("✗ " + s["hata"]) if s.get("hata") else (
-                ("⚠ " + s["uyari"]) if s.get("uyari") else "")
-            t.setItem(r, len(SUTUNLAR) + 1, self._hucre(notu))
+                else:
+                    metin = f"{deger:.1f}" if anahtar.endswith("_ms") else f"{deger:.3f}"
+                    t.setItem(r, c, self._hucre(metin, deger, en.get(anahtar) == s["etiket"]))
+                c += 1
+            for anahtar, _b in KUNYE:
+                deger = s.get(anahtar)
+                if deger is None:
+                    t.setItem(r, c, self._hucre("—"))
+                else:
+                    metin = str(deger) if isinstance(deger, int) else f"{deger:.1f}" \
+                        if anahtar == "boyut_mb" else f"{deger:.2f}"
+                    t.setItem(r, c, self._hucre(metin, deger))
+                c += 1
+            notu = ("✗ " + s["hata"]) if s.get("hata") else "  ".join(
+                x for x in (("⚠ " + s["uyari"]) if s.get("uyari") else "", s.get("not", "")) if x)
+            t.setItem(r, c, self._hucre(notu))
+            t.item(r, c).setToolTip(notu)
 
     def _sinif_doldur(self):
         gecerli = [s for s in self._sonuclar if not s.get("hata")]
@@ -785,33 +811,11 @@ class MainWindow(QMainWindow):
                 else:
                     t.setItem(r, c, self._hucre(f"{d:.3f}", d, en is not None and d == en))
 
-    # ── MLflow
-    def _mlflowa_yaz(self, s: dict):
-        if not (self.mlflow_chk.isChecked() and self.mlflow_chk.isEnabled()):
-            return
-        if s.get("hata"):
-            return
-        metrikler = {
-            "map50": s["map50"], "map50_95": s["map"],
-            "kesinlik": s["kesinlik"], "duyarlilik": s["duyarlilik"], "f1": s["f1"],
-            "onisleme_ms": s["onisleme_ms"], "cikarim_ms": s["cikarim_ms"],
-            "sonislem_ms": s["sonislem_ms"],
-        }
-        for ad, d in s.get("sinif", {}).items():
-            metrikler[f"sinif/{ad}/map50_95"] = d["map"]
-            metrikler[f"sinif/{ad}/map50"] = d["map50"]
-        c = self._cfg
-        notu = mlflow_kaydet(
-            self._out_dir, DENEY, f"{self._kiyas_id}_{s['etiket']}",
-            parametreler={"model": s["etiket"], "model_yolu": s["yol"],
-                          "veri": c["veri"], "bolum": c["bolum"], "imgsz": c["imgsz"],
-                          "batch": c["batch"], "conf": c["conf"], "iou": c["iou"],
-                          "cihaz": c["cihaz_metin"], "half": c["half"]},
-            metrikler=metrikler,
-            etiketler={"arac": "dogruluk_kiyasi", "kiyas_id": self._kiyas_id,
-                       **({"uyari": s["uyari"]} if s.get("uyari") else {})})
-        if notu:
-            self._log(notu)
+    # ── açma düğmeleri
+    def _rapor_ac(self):
+        yol = self._raporlar.get("html")
+        if yol and os.path.exists(yol):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(yol))
 
     def _mlflow_ac(self):
         if not self._out_dir:
@@ -821,12 +825,13 @@ class MainWindow(QMainWindow):
             return
         port = bos_port()
         try:
+            ortam = dict(os.environ, MLFLOW_DISABLE_AGENT_HINT="1")
             proc = subprocess.Popen(
                 [sys.executable, "-m", "mlflow", "ui",
                  "--backend-store-uri", izleme_adresi(self._out_dir),
                  "--host", "127.0.0.1", "--port", str(port)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True)
+                start_new_session=True, env=ortam)
         except OSError as e:
             QMessageBox.warning(self, "MLflow açılamadı",
                                 f"{e}\n\nElle açmak için:\n{kayit_ipucu(self._out_dir)}")
@@ -838,8 +843,9 @@ class MainWindow(QMainWindow):
             QUrl(f"http://127.0.0.1:{port}")))
 
     def _klasor_ac(self):
-        if self._out_dir and os.path.isdir(self._out_dir):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(self._out_dir))
+        hedef = self._raporlar.get("klasor") or self._out_dir
+        if hedef and os.path.isdir(hedef):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(hedef))
 
     def closeEvent(self, ev):
         if self._worker:
