@@ -94,7 +94,7 @@ class EgriWidget(QWidget):
         if not self._veri:
             p.setPen(QColor(renk("#8b95a3")))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Eğitim başlayınca kayıp ve mAP eğrisi burada çizilir")
+                       tr("Eğitim başlayınca kayıp ve mAP eğrisi burada çizilir"))
             return
 
         n = len(self._veri)
@@ -256,7 +256,7 @@ class GecmisEgriWidget(QWidget):
         if not self._turlar:
             p.setPen(QColor(renk("#8b95a3")))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Kıyaslamak için listeden bir ya da birkaç tur seç")
+                       tr("Kıyaslamak için listeden bir ya da birkaç tur seç"))
             return
 
         p.setPen(QColor(renk("#42505f")))
@@ -345,7 +345,7 @@ class MainWindow(QMainWindow):
         edit.setReadOnly(True)
         h.addWidget(edit, 1)
         b = QPushButton(btn)
-        b.setFixedWidth(60)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h
@@ -412,7 +412,8 @@ class MainWindow(QMainWindow):
             "Önce aile, sonra sürüm. ultralytics'in indirebildiği bütün\n"
             "ağırlıklar burada; kurulu değilse ilk eğitimde kendiliğinden iner.\n"
             "Sağdaki alana listede olmayan bir ad ya da dosya yolu da yazılabilir.")
-        v1.addLayout(self._row("Hazır ağırlık", self.hazir_combo))
+        v1.addWidget(QLabel("Hazır ağırlık (aile, sürüm)"))
+        v1.addWidget(self.hazir_combo)
 
         self.kendi_chk = QCheckBox("Kendi modelimden devam et (.pt)")
         self.kendi_chk.setToolTip(
@@ -504,7 +505,7 @@ class MainWindow(QMainWindow):
 
         self.optim_combo = QComboBox()
         self.optim_combo.addItems(["auto", "SGD", "Adam", "AdamW", "RMSProp"])
-        self.optim_combo.setFixedWidth(110)
+        self.optim_combo.setFixedWidth(130)
         v3.addLayout(self._row("Optimizer", self.optim_combo))
 
         self.lr_spin = QDoubleSpinBox()
@@ -654,10 +655,10 @@ class MainWindow(QMainWindow):
         self.report_box.setReadOnly(True)
         self.report_box.setStyleSheet("font-family:monospace; font-size:11px;")
         self.report_box.setPlainText(
-            "Eğitim bitince özet buraya gelir.\n\n"
+            tr("Eğitim bitince özet buraya gelir.\n\n"
             "Akış: Veri Denetçi ile sızıntısız böl → burada eğit → çıkan best.pt'yi\n"
             "Hata Analizi'ne ver → eksik kalan kareleri etiketle → aynı best.pt'den\n"
-            "devam ederek yeniden eğit.")
+            "devam ederek yeniden eğit."))
         self.tabs.addTab(self.report_box, "Rapor")
 
         self.log_box = QTextEdit()

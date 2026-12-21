@@ -396,7 +396,7 @@ class MainWindow(QMainWindow):
                                  ("|▶", "frame+", "1 kare ileri (.)"),
                                  ("+1sn ⏭", 1000, "1 saniye ileri (→)")):
             b = QPushButton(text)
-            b.setFixedWidth(64)
+            b.setFixedWidth(70)
             b.setToolTip(tip)
             if delta == "frame-":
                 b.clicked.connect(lambda: self._nudge(-self._frame_ms()))
@@ -468,12 +468,12 @@ class MainWindow(QMainWindow):
 
         # Ayarlanan noktalara gitme
         h_go = QHBoxLayout()
-        self.go_start_btn = QPushButton("⤒ Başlangıca Git")
+        self.go_start_btn = QPushButton("Başa Git")
         self.go_start_btn.setToolTip("Oynatıcıyı başlangıç noktasına al (Shift+S)")
         self.go_start_btn.clicked.connect(lambda: self._goto_field(self.start_edit))
         self.go_start_btn.setEnabled(False)
         h_go.addWidget(self.go_start_btn)
-        self.go_end_btn = QPushButton("Bitişe Git ⤒")
+        self.go_end_btn = QPushButton("Sona Git")
         self.go_end_btn.setToolTip("Oynatıcıyı bitiş noktasına al (Shift+E)")
         self.go_end_btn.clicked.connect(lambda: self._goto_field(self.end_edit))
         self.go_end_btn.setEnabled(False)

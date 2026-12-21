@@ -1,24 +1,27 @@
 """Kutuları Taşı — yöntem seçimi, arka plan işçisi ve ilerleme penceresi."""
 
 from PyQt5.QtCore import QThread, pyqtSignal
-from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel,
-                             QProgressBar, QPushButton, QRadioButton, QSpinBox,
+from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                             QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+                             QPushButton, QRadioButton, QSpinBox,
                              QVBoxLayout)
 
 from ....adaptorler import gorsel, takip_sam
 from ....adaptorler.takip_akis import KutuZinciri
 from ....dil import tr
 
+SAM_MOTORLARI = ("sam", "sam3")
+
 
 class TasimaDialog(QDialog):
     """Hangi yöntemle, kaç kareye taşınsın?"""
 
-    VARSAYILAN = {"sam": 50, "akis": 8}
+    VARSAYILAN = {"sam": 50, "sam3": 50, "akis": 8}
 
     def __init__(self, kalan: int, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Kutuları Taşı")
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(540)
         self._kalan = kalan
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 16, 18, 14)
@@ -27,6 +30,7 @@ class TasimaDialog(QDialog):
         def aciklama(metin):
             e = QLabel(metin)
             e.setWordWrap(True)
+            e.setOpenExternalLinks(True)
             e.setStyleSheet("color:#6b7785; margin-left:22px; margin-bottom:8px;")
             v.addWidget(e)
 
@@ -40,6 +44,19 @@ class TasimaDialog(QDialog):
             aciklama("Bunun için ultralytics kurulu olmalı.")
         elif not takip_sam.model_hazir():
             aciklama("İlk kullanımda model bir kez indirilir (162 MB).")
+        satir = QHBoxLayout()
+        self.sam3_rb = QRadioButton("En güçlü takip (SAM 3)")
+        satir.addWidget(self.sam3_rb, 1)
+        self.sam3_btn = QPushButton("Dosyayı Seç…")
+        self.sam3_btn.setEnabled(var)
+        self.sam3_btn.setAutoDefault(False)
+        self.sam3_btn.clicked.connect(self._sam3_sec)
+        satir.addWidget(self.sam3_btn)
+        v.addLayout(satir)
+        aciklama("Kalabalık sahnede ve benzer nesnelerde daha güçlü; ekran kartı "
+                 "ister. Meta, dosyayı (sam3.pt) izin isteyene veriyor: "
+                 f'<a href="{takip_sam.SAM3_SAYFASI}">huggingface.co/facebook/sam3</a>')
+        self.sam3_rb.setEnabled(var and bool(takip_sam.sam3_yolu()))
         self.akis_rb = QRadioButton("Hızlı takip (optik akış)")
         v.addWidget(self.akis_rb)
         aciklama("Model gerektirmez. Az hareketli nesnede birkaç kare için uygun.")
@@ -62,15 +79,33 @@ class TasimaDialog(QDialog):
         dugme.rejected.connect(self.reject)
         v.addWidget(dugme)
 
-        self.sam_rb.toggled.connect(self._varsayilan_adet)
-        (self.sam_rb if var else self.akis_rb).setChecked(True)
+        self.akis_rb.toggled.connect(self._varsayilan_adet)
+        (self.sam3_rb if self.sam3_rb.isEnabled() else self.sam_rb if var else self.akis_rb).setChecked(True)
         self._varsayilan_adet()
+        # Qt kaydırılan yazıların yüksekliğini kendiliğinden hesaba katmıyor
+        self.ensurePolished()
+        self.setMinimumHeight(v.heightForWidth(self.minimumWidth()))
 
     def _varsayilan_adet(self, *_):
         self.adet.setValue(min(self._kalan, self.VARSAYILAN[self.secim()[0]]))
 
     def secim(self):
-        return ("sam" if self.sam_rb.isChecked() else "akis"), self.adet.value()
+        motor = ("sam3" if self.sam3_rb.isChecked()
+                 else "sam" if self.sam_rb.isChecked() else "akis")
+        return motor, self.adet.value()
+
+    def _sam3_sec(self):
+        yol, _ = QFileDialog.getOpenFileName(
+            self, "SAM 3 dosyasını seç", "", "PyTorch modeli (*.pt)")
+        if not yol:
+            return
+        try:
+            takip_sam.sam3_sec(yol)
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, "Dosya uygun değil", str(e))
+            return
+        self.sam3_rb.setEnabled(True)
+        self.sam3_rb.setChecked(True)
 
 
 class TasimaIscisi(QThread):
@@ -103,10 +138,10 @@ class TasimaIscisi(QThread):
             ilk = gorsel.oku(self.ilk_yol)
             if ilk is None:
                 raise OSError("Bu karenin görseli okunamadı.")
-            if self.motor == "sam":
+            if self.motor in SAM_MOTORLARI:
                 self.durum.emit("Model yükleniyor…")
                 self.ilerleme.emit(0, 0)
-                zincir = takip_sam.SamZinciri(ilk, self.kutular)
+                zincir = takip_sam.zincir_ac(self.motor, ilk, self.kutular)
             else:
                 zincir = KutuZinciri(ilk, self.kutular)
             self.durum.emit("Kutular taşınıyor…")

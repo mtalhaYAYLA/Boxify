@@ -25,6 +25,7 @@ from PyQt5.QtGui import QPainter, QPen, QColor, QFont
 from ..tema import renk
 from .ortak.gorsel_qt import qimage_oku
 from ..adaptorler import gorsel
+from ..dil import tr
 from ..cekirdek import etiket, veri_yaml
 from ..cekirdek.bolme import bolumlere_dagit, group_duplicates
 from ..cekirdek.dosya import (AdUretici, ETIKET_OLMAYAN, etiket_bul, govde,
@@ -265,7 +266,7 @@ class PreviewCanvas(QWidget):
         p.fillRect(self.rect(), QColor(renk("#dde1e7")))
         if self._img is None:
             p.setPen(QColor(renk("#6b7686")))
-            p.drawText(self.rect(), Qt.AlignCenter, self._info)
+            p.drawText(self.rect(), Qt.AlignCenter, tr(self._info))
             return
 
         iw, ih = self._img.width(), self._img.height()
@@ -410,7 +411,7 @@ class MainWindow(QMainWindow):
         edit.setStyleSheet("font-size:11px; font-family:monospace;")
         h.addWidget(edit, 1)
         b = QPushButton("Seç…")
-        b.setFixedWidth(58)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h
@@ -520,7 +521,7 @@ class MainWindow(QMainWindow):
             sp.setDecimals(2)
             sp.setValue(val)
             sp.setPrefix(f"{name} ")
-            h_r.addWidget(sp)
+            h_r.addWidget(sp, 5 if name == "train" else 4)
         g3.addLayout(h_r)
 
         self.group_combo = QComboBox()

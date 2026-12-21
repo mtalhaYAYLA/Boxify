@@ -591,7 +591,7 @@ class MainWindow(QMainWindow):
         edit.setStyleSheet("font-size:11px; font-family:monospace;")
         h.addWidget(edit, 1)
         b = QPushButton("Seç…")
-        b.setFixedWidth(60)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h
@@ -658,6 +658,7 @@ class MainWindow(QMainWindow):
         g.addLayout(self._spin_row("Panel yüksekliği (px)", self.panel_h_spin))
 
         self.estimate_lbl = QLabel("Tahmini işlenecek kare: —")
+        self.estimate_lbl.setWordWrap(True)
         self.estimate_lbl.setStyleSheet("color:#2e6da4; font-size:11px;")
         g.addWidget(self.estimate_lbl)
 
@@ -686,7 +687,7 @@ class MainWindow(QMainWindow):
         path_edit.setPlaceholderText("model.pt seç")
         rozet_row.addLayout(self._dir_row(path_edit, lambda _=None, idx=i: self._pick_model(idx)))
         remove_btn = QPushButton("Kaldır")
-        remove_btn.setFixedWidth(64)
+        remove_btn.setFixedWidth(72)
         remove_btn.setToolTip("Bu modeli karşılaştırmadan çıkar")
         remove_btn.clicked.connect(lambda _=False, idx=i: self._model_kaldir(idx))
         rozet_row.addWidget(remove_btn)
@@ -854,7 +855,7 @@ class MainWindow(QMainWindow):
         self.layout_combo.addItem("Alt alta (dikey)", True)
         self.layout_combo.setToolTip(
             "Dikey video ya da 3 model kıyaslarken alt alta daha okunaklı olur")
-        self.layout_combo.setFixedWidth(160)
+        self.layout_combo.setFixedWidth(190)
         go.addLayout(self._spin_row("Mozaik düzeni", self.layout_combo))
 
         self.draw_labels_chk = QCheckBox("Kutu üstünde sınıf adı göster")
