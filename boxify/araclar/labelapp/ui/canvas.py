@@ -2,6 +2,7 @@ from PyQt5.QtWidgets import QWidget, QSizePolicy, QMenu, QAction
 from PyQt5.QtCore import Qt, QRect, QPoint, QEvent, pyqtSignal
 from PyQt5.QtGui import QPainter, QPixmap, QColor, QPen, QFont
 
+from ..core.dataset import DEFAULT_COLORS
 from ....tema import renk
 
 # Etkileşim modları
@@ -220,13 +221,9 @@ class Canvas(QWidget):
     # ------------------------------------------------------------------ yardımcılar
 
     def _class_color(self, cid: int) -> QColor:
-        fallback = [
-            QColor(255, 80, 80), QColor(80, 200, 80), QColor(80, 120, 255),
-            QColor(255, 165, 0), QColor(180, 80, 255), QColor(0, 200, 200),
-        ]
         if self.label_classes and 0 <= cid < len(self.label_classes):
-            return self.label_classes[cid].color
-        return fallback[cid % len(fallback)]
+            return QColor(*self.label_classes[cid].color)
+        return QColor(*DEFAULT_COLORS[cid % len(DEFAULT_COLORS)])
 
     def _class_name(self, cid: int) -> str:
         if self.label_classes and 0 <= cid < len(self.label_classes):

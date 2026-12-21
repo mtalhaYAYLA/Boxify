@@ -15,7 +15,7 @@ app = QApplication([])
 hata = []
 
 print("=== 1. Cihaz secenekleri ===")
-import boxify.araclar.model_bilgi as mb
+import boxify.araclar.ortak.model_bilgi as mb
 for plat, bekle in (("darwin", "mps"), ("linux", 0), ("win32", 0)):
     sys.platform = plat
     importlib.reload(mb)
@@ -25,7 +25,7 @@ for plat, bekle in (("darwin", "mps"), ("linux", 0), ("win32", 0)):
     if gpu[0] != bekle: hata.append(f"cihaz {plat}: {gpu[0]} != {bekle}")
 
 print("\n=== 2. ffmpeg kurulum ipucu ===")
-import boxify.araclar.ffmpeg_yardim as fy
+import boxify.adaptorler.ffmpeg as fy
 for plat, anahtar in (("darwin", "brew"), ("linux", "apt"), ("win32", "winget")):
     sys.platform = plat
     importlib.reload(fy)

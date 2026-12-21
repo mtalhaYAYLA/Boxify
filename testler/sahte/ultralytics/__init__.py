@@ -92,6 +92,26 @@ class YOLO:
                                        np.array(xyxy, dtype=float).reshape(-1, 4)),
                          self.names)]
 
+    def add_callback(self, ad, f):
+        self.__dict__.setdefault("_geri", {}).setdefault(ad, []).append(f)
+
+    def train(self, data=None, epochs=1, project=None, name=None, **kw):
+        """Eğitim: best.pt ve results.csv yazar, geri çağrımları çalıştırır."""
+        EGITIM_CAGRILARI.append(dict(data=data, epochs=epochs, name=name, **kw))
+        t = self.trainer = _Egitici(os.path.join(project, name), epochs, self.names)
+        for f in self._geri.get("on_train_start", []):
+            f(t)
+        satirlar = ["epoch,metrics/mAP50(B),metrics/mAP50-95(B)"]
+        for t.epoch in range(epochs):
+            satirlar.append(f"{t.epoch + 1},0.6,{0.3 + 0.1 * t.epoch:.2f}")
+            t.metrics = {"metrics/mAP50(B)": 0.6, "metrics/mAP50-95(B)": 0.3 + 0.1 * t.epoch}
+            for f in self._geri.get("on_fit_epoch_end", []):
+                f(t)
+        with open(os.path.join(t.save_dir, "results.csv"), "w") as f:
+            f.write("\n".join(satirlar))
+        for ad in ("best.pt", "last.pt"):
+            open(os.path.join(t.save_dir, "weights", ad), "w").close()
+
     def val(self, data=None, split="val", project=None, name=None, **kw):
         """Doğrulama: dosya adına göre sabit, birbirinden farklı skorlar.
 
@@ -113,7 +133,19 @@ class YOLO:
         return m
 
 
+class _Egitici:
+    def __init__(self, dizin, epochs, names):
+        os.makedirs(os.path.join(dizin, "weights"), exist_ok=True)
+        self.save_dir, self.epochs, self.epoch, self.metrics = dizin, epochs, 0, {}
+        self.stop, self.fitness, self.tloss = False, 0.5, 1.0
+        self.validator = type("V", (), {"metrics": _DetMetrics(names, True)})()
+
+    def label_loss_items(self, _t):
+        return {"train/box_loss": 1.0}
+
+
 VAL_CAGRILARI = []
+EGITIM_CAGRILARI = []
 # 1×1 şeffaf PNG — grafik dosyası yerine
 _PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                      "1f15c4890000000d49444154789c6300010000000500010d0a2db40000"
@@ -153,7 +185,14 @@ class _DetMetrics:
         self.box = _Metric(sorted(names), iyi)
         self.speed = {"preprocess": 0.5, "inference": 8.0 if iyi else 4.0,
                       "loss": 0.0, "postprocess": 1.0}
+        self.results_dict = {"metrics/mAP50(B)": self.box.map50,
+                             "metrics/mAP50-95(B)": self.box.map}
         self.nt_per_class = np.array([10 * (i + 1) for i in range(len(names))])
+
+    def summary(self):
+        return [{"Class": self.names[c], "Instances": 10, "Box-P": p, "Box-R": rr,
+                 "mAP50": a, "mAP50-95": b}
+                for c, (p, rr, a, b) in zip(sorted(self.names), self.box._satirlar)]
 
 
 class _AcikSozluk(YOLO):

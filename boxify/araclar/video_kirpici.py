@@ -29,48 +29,10 @@ from PyQt5.QtGui import QPainter, QColor
 from PyQt5.QtMultimedia import QMediaPlayer, QMediaContent
 from PyQt5.QtMultimediaWidgets import QVideoWidget
 
-from ..tema import STYLE  # ortak açık tema — bkz. boxify/tema.py
-from . import ffmpeg_yardim
+from ..adaptorler import ffmpeg
+from ..cekirdek.dosya import VIDEO_UZANTILARI
+from ..cekirdek.metin import metin_ms, ms_ffmpeg, ms_metin
 
-VIDEO_EXTS = (".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v", ".mpg", ".mpeg")
-
-
-def ms_to_str(ms: int) -> str:
-    ms = max(0, int(ms))
-    m = ms // 60000
-    s = (ms % 60000) // 1000
-    rem = ms % 1000
-    return f"{m:02d}:{s:02d}.{rem:03d}"
-
-
-def str_to_ms(text: str) -> int:
-    """'13.5', '00:13.500', '1:02:03.250' → ms. Geçersizse -1."""
-    try:
-        text = text.strip().replace(',', '.')
-        if not text:
-            return -1
-        parts = text.split(':')
-        if len(parts) > 3:
-            return -1
-        total = float(parts[-1])          # saniye (+ ondalık)
-        if total < 0:
-            return -1
-        if len(parts) >= 2:
-            total += int(parts[-2]) * 60
-        if len(parts) == 3:
-            total += int(parts[0]) * 3600
-        return int(round(total * 1000))
-    except Exception:
-        return -1
-
-
-def ms_to_ffmpeg(ms: int) -> str:
-    ms = max(0, int(ms))
-    h = ms // 3600000
-    m = (ms % 3600000) // 60000
-    s = (ms % 60000) // 1000
-    ms_rem = ms % 1000
-    return f"{h:02d}:{m:02d}:{s:02d}.{ms_rem:03d}"
 
 
 def probe_video(path: str) -> dict:
@@ -131,9 +93,9 @@ class ClipWorker(QThread):
         # kopyalanır ve video akışı bozulur / hiç yazılmaz.
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats",
                "-progress", "pipe:1", "-y",
-               "-ss", ms_to_ffmpeg(self.start_ms),
+               "-ss", ms_ffmpeg(self.start_ms),
                "-i", self.src,
-               "-t", ms_to_ffmpeg(dur_ms)]
+               "-t", ms_ffmpeg(dur_ms)]
         if self.precise:
             cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
@@ -149,7 +111,7 @@ class ClipWorker(QThread):
             )
         except FileNotFoundError:
             self.error.emit("ffmpeg bulunamadı. "
-                            + ffmpeg_yardim.kurulum_ipucu())
+                            + ffmpeg.kurulum_ipucu())
             return
         except Exception as e:
             self.error.emit(f"ffmpeg başlatılamadı: {e}")
@@ -309,17 +271,17 @@ class MainWindow(QMainWindow):
         yaşanan donmanın sebebi buydu). Uyarı, kırpmaya basıldığında zaten
         tekrar veriliyor.
         """
-        self._ffmpeg_eksik = ffmpeg_yardim.eksik_olanlar()
+        self._ffmpeg_eksik = ffmpeg.eksik_olanlar()
         if not self._ffmpeg_eksik:
             return
         self.clip_btn.setEnabled(False)
-        uyari = ffmpeg_yardim.eksik_mesaji(self._ffmpeg_eksik, "kırpma")
+        uyari = ffmpeg.eksik_mesaji(self._ffmpeg_eksik, "kırpma")
         self.clip_btn.setToolTip(uyari)
         self.status.showMessage(uyari)
 
     @staticmethod
     def _ffmpeg_kurulum() -> str:
-        return ffmpeg_yardim.kurulum_ipucu()
+        return ffmpeg.kurulum_ipucu()
 
     # ─────────────────────────────── UI build
 
@@ -678,7 +640,7 @@ class MainWindow(QMainWindow):
         if not d:
             return
         files = sorted(os.path.join(d, f) for f in os.listdir(d)
-                       if f.lower().endswith(VIDEO_EXTS))
+                       if f.lower().endswith(VIDEO_UZANTILARI))
         n = self._add_paths(files)
         self.status.showMessage(f"{n} video eklendi: {d}")
 
@@ -725,13 +687,13 @@ class MainWindow(QMainWindow):
             self.seek_slider.setRange(0, self._source_duration)
         if reset_range:
             self.start_edit.setText("00:00.000")
-            self.end_edit.setText(ms_to_str(self._source_duration))
+            self.end_edit.setText(ms_metin(self._source_duration))
 
         fps_txt = f", {self._fps:.3g} fps" if self._fps else ""
         self.setWindowTitle(f"Video Kırpıcı — {os.path.basename(path)}")
         self.status.showMessage(
             f"Yüklendi: {os.path.basename(path)} "
-            f"({ms_to_str(self._source_duration)}{fps_txt})")
+            f"({ms_metin(self._source_duration)}{fps_txt})")
         self._refresh_clip_list()
         self._update_range_lbl()
         self._update_out_dir_ui()
@@ -753,8 +715,8 @@ class MainWindow(QMainWindow):
         """Kısıtlama aktif ve aralık geçerliyse (başlangıç, bitiş); değilse None."""
         if self._previewing or not self.limit_range_chk.isChecked():
             return None
-        s = str_to_ms(self.start_edit.text())
-        e = str_to_ms(self.end_edit.text())
+        s = metin_ms(self.start_edit.text())
+        e = metin_ms(self.end_edit.text())
         if s < 0 or e < 0 or e <= s:
             return None
         return s, e
@@ -773,7 +735,7 @@ class MainWindow(QMainWindow):
             lim = self._range_limits()
             if lim:
                 self.status.showMessage(
-                    f"Oynatma aralığa kısıtlandı: {ms_to_str(lim[0])} → {ms_to_str(lim[1])}")
+                    f"Oynatma aralığa kısıtlandı: {ms_metin(lim[0])} → {ms_metin(lim[1])}")
             else:
                 self.status.showMessage("Aralık kısıtlaması açık (geçerli aralık girilince etkin).")
         else:
@@ -799,18 +761,18 @@ class MainWindow(QMainWindow):
         self.player.setPosition(self.seek_slider.value())
 
     def _slider_moved(self, val: int):
-        self.time_lbl.setText(f"{ms_to_str(val)} / {ms_to_str(self._duration)}")
+        self.time_lbl.setText(f"{ms_metin(val)} / {ms_metin(self._duration)}")
 
     def _on_position(self, pos: int):
         if not self._slider_pressed:
             self.seek_slider.setValue(pos)
-        self.time_lbl.setText(f"{ms_to_str(pos)} / {ms_to_str(self._duration)}")
+        self.time_lbl.setText(f"{ms_metin(pos)} / {ms_metin(self._duration)}")
         # Aralık kısıtlaması: bitişe gelince duraklat
         lim = self._range_limits()
         if lim and pos >= lim[1] and self.player.state() == QMediaPlayer.PlayingState:
             self.player.pause()
             self.player.setPosition(lim[1])
-            self.status.showMessage(f"Aralık sonu: {ms_to_str(lim[1])}")
+            self.status.showMessage(f"Aralık sonu: {ms_metin(lim[1])}")
 
     def _on_duration(self, dur: int):
         # Oynatıcı süresi; kaynak için ffprobe değeri daha güvenilir.
@@ -821,9 +783,9 @@ class MainWindow(QMainWindow):
             self.seek_slider.setRange(0, dur)
             if not self._previewing and not self._source_duration:
                 self._source_duration = dur
-                self.end_edit.setText(ms_to_str(dur))
+                self.end_edit.setText(ms_metin(dur))
         self.time_lbl.setText(
-            f"{ms_to_str(self.player.position())} / {ms_to_str(self._duration)}")
+            f"{ms_metin(self.player.position())} / {ms_metin(self._duration)}")
 
     def _on_media_status(self, status):
         if (status in (QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia)
@@ -908,36 +870,36 @@ class MainWindow(QMainWindow):
         """Alandaki zamana git: oynatıcıyı duraklatıp o kareyi göster."""
         if not self._current_video or self._in_preview():
             return
-        ms = str_to_ms(edit.text())
+        ms = metin_ms(edit.text())
         if ms < 0:
             self.status.showMessage("HATA: geçersiz zaman — format dd:ss.ms (örn 00:13.500)")
             return
-        edit.setText(ms_to_str(ms))          # "13.5" → "00:13.500"
+        edit.setText(ms_metin(ms))          # "13.5" → "00:13.500"
         if self._duration:
             ms = min(ms, self._duration)
         self.player.pause()
         self.player.setPosition(ms)
-        self.status.showMessage(f"Gidildi: {ms_to_str(ms)}")
+        self.status.showMessage(f"Gidildi: {ms_metin(ms)}")
 
     def _set_start_now(self):
         if not self._current_video or self._in_preview():
             return
-        self.start_edit.setText(ms_to_str(self.player.position()))
+        self.start_edit.setText(ms_metin(self.player.position()))
 
     def _set_end_now(self):
         if not self._current_video or self._in_preview():
             return
-        self.end_edit.setText(ms_to_str(self.player.position()))
+        self.end_edit.setText(ms_metin(self.player.position()))
 
     def _update_range_lbl(self):
-        s = str_to_ms(self.start_edit.text())
-        e = str_to_ms(self.end_edit.text())
+        s = metin_ms(self.start_edit.text())
+        e = metin_ms(self.end_edit.text())
         if s < 0 or e < 0:
             self.range_lbl.setText("Seçili aralık: geçersiz zaman")
         elif e <= s:
             self.range_lbl.setText("Seçili aralık: bitiş > başlangıç olmalı")
         else:
-            self.range_lbl.setText(f"Seçili aralık: {ms_to_str(e - s)}")
+            self.range_lbl.setText(f"Seçili aralık: {ms_metin(e - s)}")
         self._sync_range_view()
 
     # ─────────────────────────────── clip
@@ -999,7 +961,7 @@ class MainWindow(QMainWindow):
         if self._ffmpeg_eksik:
             QMessageBox.warning(
                 self, "ffmpeg eksik",
-                ffmpeg_yardim.eksik_mesaji(self._ffmpeg_eksik, "kırpma"))
+                ffmpeg.eksik_mesaji(self._ffmpeg_eksik, "kırpma"))
             return
         if self._previewing:
             QMessageBox.information(
@@ -1007,8 +969,8 @@ class MainWindow(QMainWindow):
                 "Klip önizlemesindesiniz. Kırpmak için 'Kaynak Videoya Dön'.")
             return
 
-        start_ms = str_to_ms(self.start_edit.text())
-        end_ms = str_to_ms(self.end_edit.text())
+        start_ms = metin_ms(self.start_edit.text())
+        end_ms = metin_ms(self.end_edit.text())
 
         if start_ms < 0:
             QMessageBox.warning(self, "Hata", "Başlangıç zamanı geçersiz.\nFormat: dd:ss.ms (örn: 00:13.500)")
@@ -1026,11 +988,11 @@ class MainWindow(QMainWindow):
             if start_ms >= self._source_duration:
                 QMessageBox.warning(
                     self, "Hata",
-                    f"Başlangıç video süresini aşıyor ({ms_to_str(self._source_duration)}).")
+                    f"Başlangıç video süresini aşıyor ({ms_metin(self._source_duration)}).")
                 return
             if end_ms > self._source_duration:
                 end_ms = self._source_duration
-                self.end_edit.setText(ms_to_str(end_ms))
+                self.end_edit.setText(ms_metin(end_ms))
                 self.status.showMessage("Bitiş, video süresine kısaltıldı.")
 
         out_dir = self._out_dir()
@@ -1057,7 +1019,7 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setVisible(True)
         self.clip_btn.setEnabled(False)
         self.status.showMessage(
-            f"Kırpılıyor: {ms_to_str(start_ms)} → {ms_to_str(end_ms)} "
+            f"Kırpılıyor: {ms_metin(start_ms)} → {ms_metin(end_ms)} "
             f"({'hassas' if precise else 'hızlı'}) → {os.path.basename(out_file)}")
         self._worker.start()
 
@@ -1066,10 +1028,10 @@ class MainWindow(QMainWindow):
             self._worker.cancel()
 
     def _on_clip_done(self, out_file: str, actual_ms: int):
-        istenen = str_to_ms(self.end_edit.text()) - str_to_ms(self.start_edit.text())
+        istenen = metin_ms(self.end_edit.text()) - metin_ms(self.start_edit.text())
         note = ""
         if actual_ms and istenen > 0 and abs(actual_ms - istenen) > 150:
-            note = (f"  (süre {ms_to_str(actual_ms)}, istenen {ms_to_str(istenen)} — "
+            note = (f"  (süre {ms_metin(actual_ms)}, istenen {ms_metin(istenen)} — "
                     "keyframe kayması; 'Hassas' modu tam kesim yapar)")
         self.status.showMessage(f"✔ Kaydedildi: {out_file}{note}")
         self._refresh_clip_list()
@@ -1095,7 +1057,7 @@ class MainWindow(QMainWindow):
             return
         pat = self._clip_re()
         clips = [f for f in os.listdir(out_dir)
-                 if pat.match(f) and f.lower().endswith(VIDEO_EXTS)]
+                 if pat.match(f) and f.lower().endswith(VIDEO_UZANTILARI)]
         clips.sort(key=lambda f: int(pat.match(f).group(1)))
         for c in clips:
             full = os.path.join(out_dir, c)
@@ -1190,7 +1152,7 @@ def main():
     win.show()
     # python main.py video1.mp4 video2.mp4  → doğrudan listeye al
     files = [os.path.abspath(a) for a in sys.argv[1:]
-             if a.lower().endswith(VIDEO_EXTS) and os.path.exists(a)]
+             if a.lower().endswith(VIDEO_UZANTILARI) and os.path.exists(a)]
     if files:
         win._add_paths(files)
     sys.exit(app.exec_())

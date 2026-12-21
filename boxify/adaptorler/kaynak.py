@@ -18,10 +18,9 @@ import time
 from ctypes import cast, POINTER
 from typing import Iterator
 
+from . import gorsel
 from ..cekirdek import Kare, KaynakBilgi, KareKaynagi
-
-GORSEL_UZANTI = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
-VIDEO_UZANTI = {".mp4", ".avi", ".mov", ".mkv", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg"}
+from ..cekirdek.dosya import VIDEO_UZANTILARI, gorselleri_listele
 
 ADRES_YARDIMI = (
     "Klasör yolu · video dosyası · kamera:0 (USB) · rtsp://… · "
@@ -40,29 +39,14 @@ class KlasorKaynagi(KareKaynagi):
     def ac(self) -> KaynakBilgi:
         if not os.path.isdir(self.klasor):
             raise FileNotFoundError(f"Klasör yok: {self.klasor}")
-        yollar = []
-        if self.alt_klasorler:
-            for kok, _d, dosyalar in os.walk(self.klasor):
-                yollar += [os.path.join(kok, d) for d in dosyalar
-                           if os.path.splitext(d)[1].lower() in GORSEL_UZANTI]
-        else:
-            yollar = [os.path.join(self.klasor, d) for d in os.listdir(self.klasor)
-                      if os.path.splitext(d)[1].lower() in GORSEL_UZANTI]
-        self._yollar = sorted(yollar)
+        self._yollar = gorselleri_listele(self.klasor, self.alt_klasorler)
         return KaynakBilgi(ad=os.path.basename(self.klasor.rstrip(os.sep)) or "klasör",
                            adres=self.klasor, canli=False,
                            kare_sayisi=len(self._yollar))
 
     def kareler(self) -> Iterator[Kare]:
-        import cv2
-        import numpy as np
         for i, yol in enumerate(self._yollar):
-            try:
-                # imdecode: Türkçe/boşluklu yollarda imread sessizce None döner
-                goruntu = cv2.imdecode(np.fromfile(yol, dtype=np.uint8),
-                                       cv2.IMREAD_COLOR)
-            except Exception:
-                goruntu = None
+            goruntu = gorsel.oku(yol)
             if goruntu is None:
                 continue
             yield Kare(goruntu=goruntu, indeks=i, zaman=time.time(),
@@ -129,8 +113,35 @@ class _OpenCVKaynagi(KareKaynagi):
 
 
 class VideoKaynagi(_OpenCVKaynagi):
+    """Video dosyası; istenirse yalnızca bir aralığı ve her N'inci karesi."""
+
     def __init__(self, yol: str):
         super().__init__(yol, yol, canli=False, ad=os.path.basename(yol))
+        self._bas, self._bit, self._adim = 0, None, 1
+
+    def aralik(self, bas: int = 0, bit: int = None, adim: int = 1):
+        """[bas, bit) kare aralığı, `adim`da bir. `ac`tan sonra çağrılır."""
+        self._bas, self._bit, self._adim = max(0, bas), bit, max(1, adim)
+
+    def kareler(self) -> Iterator[Kare]:
+        import cv2
+        if self._cap is None:
+            return
+        if self._bas:
+            self._cap.set(cv2.CAP_PROP_POS_FRAMES, self._bas)
+        i = self._bas
+        while self._cap is not None and (self._bit is None or i < self._bit):
+            if (i - self._bas) % self._adim:
+                # Aradaki kare çözülmeden atlanır; okumaktan çok daha hızlı
+                if not self._cap.grab():
+                    return
+            else:
+                ok, goruntu = self._cap.read()
+                if not ok or goruntu is None:
+                    return
+                yield Kare(goruntu=goruntu, indeks=i, zaman=time.time(),
+                           kaynak=self.adres)
+            i += 1
 
 
 class KameraKaynagi(_OpenCVKaynagi):
@@ -393,7 +404,7 @@ def kaynak_ac(adres: str, alt_klasorler: bool = False) -> KareKaynagi:
     if os.path.isdir(adres):
         return KlasorKaynagi(adres, alt_klasorler)
     if os.path.isfile(adres):
-        if os.path.splitext(adres)[1].lower() in VIDEO_UZANTI:
+        if os.path.splitext(adres)[1].lower() in VIDEO_UZANTILARI:
             return VideoKaynagi(adres)
         raise ValueError(f"Desteklenmeyen dosya türü: {adres}")
     raise FileNotFoundError(f"Kaynak bulunamadı: {adres}")

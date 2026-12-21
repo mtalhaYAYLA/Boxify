@@ -3,6 +3,7 @@
 
 Kullanım (üç işletim sisteminde de aynı):
     python boxify.py
+    python boxify.py --denetle     bu bilgisayar hazır mı?
 
 Linux'ta gereken GStreamer/glib düzeltmesi PyQt yüklenmeden önce uygulanır;
 macOS ve Windows'ta bu adım kendiliğinden atlanır (bkz. boxify/gstreamer_yardim.py).
@@ -18,6 +19,17 @@ if KOK not in sys.path:
 
 # PyQt/gstreamer yüklenmeden ÖNCE çalışmalı — bu yüzden import'ların başında.
 # Linux dışında hiçbir şey yapmaz.
+if "--surum" in sys.argv[1:]:
+    from boxify import SURUM
+    print(SURUM)
+    sys.exit(0)
+if "--denetle" in sys.argv[1:]:
+    # Arayüz açılmıyorsa da çalışsın: PyQt yüklenmeden önce
+    from boxify.adaptorler import sistem
+    _maddeler = sistem.denetle()
+    print(sistem.metin(_maddeler))
+    sys.exit(any(m.durum == sistem.HATA for m in _maddeler))
+
 from boxify import gstreamer_yardim              # noqa: E402
 gstreamer_yardim.hazirla()
 
@@ -26,6 +38,7 @@ from PyQt5.QtGui import QIcon                     # noqa: E402
 
 from boxify import SURUM, YAZAR                   # noqa: E402
 from boxify import dil                            # noqa: E402
+from boxify import hata_yakala                    # noqa: E402
 from boxify import tema                           # noqa: E402
 from boxify import proje                          # noqa: E402
 
@@ -45,6 +58,7 @@ from boxify.ana_pencere import AnaPencere         # noqa: E402
 
 def main():
     app = QApplication(sys.argv)
+    hata_yakala.kur()
     app.setApplicationName("Boxify")
     app.setApplicationVersion(SURUM)
     app.setOrganizationName(YAZAR)

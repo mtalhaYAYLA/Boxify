@@ -44,9 +44,11 @@ from PyQt5.QtCore import Qt, QThread, pyqtSignal, QTimer, QUrl
 from PyQt5.QtGui import QColor, QFont, QDesktopServices
 
 from ..tema import STYLE  # noqa: F401 — tek başına çalışırken tema buradan gelir
-from .mlflow_kayit import (onay_kutusu, kaydet as mlflow_kaydet, mlflow_var,
-                           izleme_adresi, kayit_ipucu)
-from .model_bilgi import cihaz_combo_doldur
+from ..adaptorler import yolo_ac
+from ..adaptorler.mlflow_kayit import (kaydet as mlflow_kaydet, mlflow_var,
+                                       izleme_adresi, kayit_ipucu)
+from .ortak.mlflow_kutusu import onay_kutusu
+from .ortak.model_bilgi import cihaz_combo_doldur
 from .kiyas_cekirdek import (  # noqa: F401 — testler buradan da içe aktarıyor
     SUTUNLAR, KUNYE, veri_siniflari, sinif_uyumu, etiketler_uret, metrikleri_cikar,
     en_iyiler, csv_yaz, rapor_metni, html_rapor, model_kunyesi, egitim_kaydi,
@@ -103,7 +105,7 @@ class KiyasWorker(QThread):
             kw["device"] = cfg["cihaz"]
         return kw
 
-    def _isit(self, YOLO, gecici: str):
+    def _isit(self, gecici: str):
         """Hız sütunu adil olsun diye ilk modelle bir kez boşa val koştur.
 
         GPU'da ilk doğrulama CUDA bağlamını, cuDNN'in batch/şekil seçimlerini
@@ -118,7 +120,7 @@ class KiyasWorker(QThread):
             return
         self.log.emit("Isınma turu (hız ölçümü adil olsun diye, sonuç atılır)…")
         try:
-            model = YOLO(self.cfg["modeller"][0][1])
+            model = yolo_ac(self.cfg["modeller"][0][1])
             imgsz = self._imgsz(model_kunyesi(model, self.cfg["modeller"][0][1]))
             model.val(**self._val_ayarlari(gecici, "isinma", self.cfg["veri"], imgsz, False))
         except Exception:
@@ -130,11 +132,11 @@ class KiyasWorker(QThread):
         return int(self.cfg["imgsz"])
 
     # ── tek model
-    def _bir_model(self, YOLO, i: int, etiket: str, yol: str, gecici: str,
+    def _bir_model(self, i: int, etiket: str, yol: str, gecici: str,
                    veri_adlari: dict) -> dict:
         cfg = self.cfg
         sonuc = {"etiket": etiket, "yol": yol}
-        model = YOLO(yol)
+        model = yolo_ac(yol)
         adlar = {int(k): str(v) for k, v in (model.names or {}).items()}
         sonuc["siniflar"] = [adlar[k] for k in sorted(adlar)]
         kunye = model_kunyesi(model, yol)
@@ -182,20 +184,12 @@ class KiyasWorker(QThread):
 
     def run(self):
         cfg = self.cfg
-        try:
-            from ultralytics import YOLO
-        except Exception as e:
-            for etiket, yol in cfg["modeller"]:
-                s = {"etiket": etiket, "yol": yol, "hata": f"ultralytics yüklenemedi: {e}"}
-                self.sonuclar.append(s)
-                self.model_bitti.emit(s)
-            return
         os.makedirs(cfg["kiyas_klasoru"], exist_ok=True)
         veri_adlari = veri_siniflari(cfg["veri"]) if cfg["kip"] == "olcum" else {}
         gecici = tempfile.mkdtemp(prefix="boxify_kiyas_")
         try:
             if cfg["kip"] == "olcum":
-                self._isit(YOLO, gecici)
+                self._isit(gecici)
             else:
                 self.log.emit("data.yaml yok: modellerin içindeki eğitim kayıtları kıyaslanıyor.")
             toplam = len(cfg["modeller"])
@@ -207,7 +201,7 @@ class KiyasWorker(QThread):
                 self.ilerleme.emit(i, toplam)
                 t0 = time.time()
                 try:
-                    sonuc = self._bir_model(YOLO, i, etiket, yol, gecici, veri_adlari)
+                    sonuc = self._bir_model(i, etiket, yol, gecici, veri_adlari)
                     self.log.emit(f"  mAP50-95={sonuc['map']:.3f}  mAP50={sonuc['map50']:.3f}  "
                                   f"{sonuc.get('cikarim_ms') or 0:.1f} ms/görsel  "
                                   f"({time.time() - t0:.1f} sn)")
@@ -575,6 +569,13 @@ class MainWindow(QMainWindow):
             self, "data.yaml seç", "", "YAML (*.yaml *.yml)")
         if yol:
             self._veri_ayarla(yol)
+
+    def disaridan_al(self, veri: dict):
+        """Başka araçtan gelen model ve veri seti (`arac_istegi`)."""
+        if veri.get("veri"):
+            self._veri_ayarla(veri["veri"])
+        if veri.get("model"):
+            self.modelleri_ekle([veri["model"]])
 
     def _veri_ayarla(self, yol: str):
         self.veri_edit.setText(yol)

@@ -1,8 +1,8 @@
 """Portlar — çekirdeğin dış dünyadan beklediği sözleşmeler.
 
-İki port var, çünkü Boxify'ın dışarıya bağlandığı iki yer var: kareyi
-nereden aldığı ve çıkarımı neyin yaptığı. Geri kalan her şey (etiket
-dosyaları, veri seti düzeni, rapor) zaten kendi içinde.
+Üç port var, çünkü değişebilen üç şey var: karenin nereden geldiği, tespiti
+neyin yaptığı ve kutuyu sonraki kareye neyin taşıdığı. Etiket biçimi, veri
+seti düzeni ve bölme gibi kurallar ise çekirdeğin kendisi.
 
 Sözleşmeler bilerek küçük: bir kaynak yalnızca "aç, kare ver, kapat"
 bilmek zorunda. Kamera SDK'sının onlarca ayarı adaptörün kendi işi;
@@ -10,7 +10,7 @@ bilmek zorunda. Kamera SDK'sının onlarca ayarı adaptörün kendi işi;
 """
 
 from abc import ABC, abstractmethod
-from typing import Iterator, List
+from typing import Dict, Iterator, List, Tuple
 
 from .tipler import Kare, Tespit, KaynakBilgi
 
@@ -44,9 +44,18 @@ class KareKaynagi(ABC):
 class CikarimMotoru(ABC):
     """Kareden tespit üreten her şey: ultralytics, ham TensorRT, sahte motor."""
 
+    # Son karenin süreleri (ms): preprocess / inference / postprocess.
+    # Motor ölçmüyorsa boş kalır; çağıran buna hazır olmalı.
+    son_hiz: Dict[str, float] = {}
+
     @abstractmethod
     def yukle(self) -> List[str]:
-        """Modeli hazırla, sınıf adlarını döndür."""
+        """Modeli hazırla, sınıf adlarını döndür (`siniflar`a da yazılır)."""
+
+    @property
+    def adlar(self) -> Dict[int, str]:
+        """{sınıf id: ad} — `yukle`den sonra anlamlı."""
+        return dict(enumerate(getattr(self, "siniflar", [])))
 
     @abstractmethod
     def calistir(self, kare: Kare) -> List[Tespit]:
@@ -62,3 +71,27 @@ class CikarimMotoru(ABC):
     def __exit__(self, *_):
         self.kapat()
         return False
+
+
+class Takipci(ABC):
+    """İlk karede çizilen kutuları sonraki karelere taşıyan her şey.
+
+    Kurucu `(ilk_kare, kutular)` alır; kareler BGR, kutular (x1, y1, x2, y2)
+    piksel. Kutular kurucudaki sıralarıyla (indeks) anılır.
+    """
+
+    canli: List[int]            # hâlâ izlenen kutuların indeksleri
+    son_sebep: str = ""         # son bırakılan kutu neden bırakıldı
+    supheli: bool = False       # son adım gözden geçirilmeli mi
+
+    @abstractmethod
+    def adim(self, sonraki_kare) -> List[Tuple[int, tuple, float]]:
+        """Bir sonraki kareye geç → [(indeks, kutu, güven)].
+
+        O karede bulunamayan kutu listede olmaz; tamamen bırakılan kutu ayrıca
+        `canli`dan düşer. Emin olunmayan kutu zorlanmaz, bırakılır: yanlış
+        etiket, eksik etiketten kötüdür.
+        """
+
+    def birak(self) -> None:
+        """İsteğe bağlı: GPU belleğini geri ver."""

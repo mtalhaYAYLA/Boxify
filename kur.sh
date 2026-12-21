@@ -60,6 +60,7 @@ ortam_conda() {
     echo "Bağımlılıklar kuruluyor…"
     "$PY" -m pip install --upgrade pip >/dev/null
     "$PY" -m pip install -r "$DIZIN/requirements.txt" || return 1
+    echo; "$PY" "$DIZIN/boxify.py" --denetle || true
 
     echo
     echo "Tamam: conda ortamı hazır → $ORTAM_ADI"
@@ -83,6 +84,7 @@ ortam_venv() {
     echo "Bağımlılıklar kuruluyor…"
     "$PY" -m pip install --upgrade pip >/dev/null
     "$PY" -m pip install -r "$DIZIN/requirements.txt" || return 1
+    echo; "$PY" "$DIZIN/boxify.py" --denetle || true
     echo
     echo "Tamam: venv hazır → $VENV"
     echo "  Elle kullanmak için:  source \"$VENV/bin/activate\" && python \"$DIZIN/boxify.py\""

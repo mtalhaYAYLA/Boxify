@@ -19,6 +19,8 @@ import sys
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
+from ...adaptorler.cikarim import sinif_adlari, yolo_ac
+
 
 class SinifYukleyici(QThread):
     """Bir model dosyasının sınıf adlarını arka planda okur."""
@@ -31,8 +33,7 @@ class SinifYukleyici(QThread):
 
     def run(self):
         try:
-            from ultralytics import YOLO
-            names = {int(k): str(v) for k, v in YOLO(self.yol).names.items()}
+            names = sinif_adlari(yolo_ac(self.yol))
         except Exception as e:
             self.tamamlandi.emit(self.yol, {}, f"{type(e).__name__}: {e}")
             return
