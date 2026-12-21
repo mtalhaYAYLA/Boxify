@@ -10,7 +10,7 @@ import traceback
 
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QSplitter, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QListWidget, QListWidgetItem, QFileDialog, QFrame,
+    QPushButton, QLabel, QListWidget, QListWidgetItem, QFileDialog,
     QStatusBar, QGroupBox, QMessageBox, QLineEdit, QAction, QSizePolicy,
     QComboBox, QProgressBar, QCheckBox, QDoubleSpinBox, QSpinBox, QTextEdit,
     QAbstractItemView
@@ -18,11 +18,13 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize
 from PyQt5.QtGui import QImage, QPixmap
 
-from ..tema import STYLE  # ortak açık tema — bkz. boxify/tema.py
-from .model_bilgi import SinifYukleyici, cihaz_combo_doldur
-from . import roi as roi_modulu
-
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
+from .ortak.gorsel_qt import bgr_qimage, pixmap_oku, qimage_oku
+from .ortak.model_bilgi import SinifYukleyici, cihaz_combo_doldur
+from ..adaptorler import gorsel, motor_ac
+from ..adaptorler.cikarim import indirilebilir_agirliklar
+from ..cekirdek import Kare, etiket, veri_yaml
+from ..cekirdek import roi as roi_modulu
+from ..cekirdek.dosya import AdUretici, gorselleri_listele, on_ekli_govde
 
 # Durum işaretleri (renk yerine sembol; renk sadece destek)
 MARK_OK = "✓"      # tespit var
@@ -48,13 +50,8 @@ def acik_sozluk_modelleri() -> list:
     çalışır ve yazdığın metni yok sayar — listede dururlar ama varsayılan
     olmamalılar, yoksa "metin yazdım ama alakasız kutular çıktı" oluyor.
     """
-    try:
-        from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
-        adlar = sorted(a for a in GITHUB_ASSETS_NAMES
-                       if a.endswith(".pt")
-                       and any(ek in a for ek in ACIK_SOZLUK_EKLERI))
-    except Exception:
-        adlar = []
+    adlar = [a for a in indirilebilir_agirliklar()
+             if any(ek in a for ek in ACIK_SOZLUK_EKLERI)]
     if not adlar:
         return list(YEDEK_ACIK_SOZLUK)
 
@@ -62,39 +59,6 @@ def acik_sozluk_modelleri() -> list:
         return (0 if ad == "yolov8s-worldv2.pt" else 2 if "-pf" in ad else 1, ad)
 
     return sorted(adlar, key=sira)
-
-
-def out_stem(path: str, img_dir: str) -> str:
-    """Çıktı dosya adı: alt klasördeki görsellere klasör yolu ön ek yapılır.
-
-    kamera1/frame_001.jpg → kamera1_frame_001
-    frame_001.jpg         → frame_001        (kök klasörde ön ek yok)
-    Böylece ayrı klasörlerdeki aynı isimli dosyalar birbirini ezmez.
-    """
-    try:
-        rel = os.path.relpath(path, img_dir)
-    except ValueError:                       # farklı sürücü/kök
-        rel = os.path.basename(path)
-    rel_dir = os.path.dirname(rel)
-    stem = os.path.splitext(os.path.basename(path))[0]
-    if rel_dir and rel_dir != "." and not rel_dir.startswith(os.pardir):
-        return rel_dir.replace(os.sep, "_").strip("_") + "_" + stem
-    return stem
-
-
-def list_images(folder: str, recursive: bool) -> list:
-    out = []
-    if recursive:
-        for root, _dirs, files in os.walk(folder):
-            for f in files:
-                if f.lower().endswith(IMG_EXTS):
-                    out.append(os.path.join(root, f))
-    else:
-        for f in os.listdir(folder):
-            p = os.path.join(folder, f)
-            if os.path.isfile(p) and f.lower().endswith(IMG_EXTS):
-                out.append(p)
-    return sorted(out)
 
 
 class LabelWorker(QThread):
@@ -122,60 +86,23 @@ class LabelWorker(QThread):
             for i in sorted(names):
                 f.write(f"{names[i]}\n")
         img_sub = "images" if self.cfg["copy_images"] else self.cfg["img_dir"]
-        with open(os.path.join(out_dir, "data.yaml"), "w", encoding="utf-8") as f:
-            f.write(f"path: {out_dir}\n")
-            f.write(f"train: {img_sub}\n")
-            f.write(f"val: {img_sub}\n")
-            f.write(f"nc: {len(names)}\n")
-            f.write("names:\n")
-            for i in sorted(names):
-                f.write(f"  {i}: {names[i]}\n")
-
-    def _acik_sozluk_yukle(self, yol: str, istem: list):
-        """Metinle tespit eden (açık sözlüklü) modeli kur.
-
-        Neden ayrı bir yığın değil: aynı işi Grounding DINO da yapıyor ama
-        transformers ve ayrı bir çeviri modeli getiriyordu. ultralytics zaten
-        zorunlu bağımlılığımız ve içinde YOLO-World ile YOLOE var.
-
-        Bedava değil ama: sınıf adlarını gömmek için CLIP gerekiyor ve
-        ultralytics onu ilk kullanımda kendisi kuruyor (~340 MB indirme).
-        Yine de Grounding DINO yolundan hafif. Sınıf listesi modele metin
-        olarak verildiği için hiç eğitilmemiş bir nesne de aranabiliyor.
-        """
-        ad = os.path.basename(yol).lower()
-        if "yoloe" in ad:
-            from ultralytics import YOLOE
-            model = YOLOE(yol)
-            try:
-                model.set_classes(istem, model.get_text_pe(istem))
-            except Exception:
-                model.set_classes(istem)
-        else:
-            from ultralytics import YOLOWorld
-            model = YOLOWorld(yol)
-            model.set_classes(istem)
-        self.log.emit("Metinle arama açık — istem: " + ", ".join(istem))
-        return model, {i: ad_ for i, ad_ in enumerate(istem)}
+        veri_yaml.yaz(os.path.join(out_dir, "data.yaml"), names,
+                      train=img_sub, val=img_sub, sinif_dosyasi=True)
 
     def run(self):
         cfg = self.cfg
-        try:
-            from ultralytics import YOLO
-            import cv2
-        except Exception as e:
-            self.failed.emit(f"ultralytics/opencv içe aktarılamadı:\n{e}")
-            return
-
         istem = [s.strip() for s in (cfg.get("prompt") or "").split(",") if s.strip()]
 
         try:
             self.log.emit(f"Model yükleniyor: {cfg['model_path']}")
+            motor = motor_ac(
+                cfg["model_path"], conf=cfg["conf"], iou=cfg["iou"],
+                imgsz=cfg["imgsz"], cihaz=cfg["device"], istem=istem,
+                sinif_suzgeci=cfg["classes"], en_fazla=cfg["max_det"])
+            motor.yukle()
+            names = motor.adlar
             if istem:
-                model, names = self._acik_sozluk_yukle(cfg["model_path"], istem)
-            else:
-                model = YOLO(cfg["model_path"])
-                names = dict(model.names)
+                self.log.emit("Metinle arama açık — istem: " + ", ".join(istem))
             self.model_ready.emit(names)
             self.log.emit(f"Model hazır — {len(names)} sınıf: "
                           + ", ".join(names[i] for i in sorted(names)))
@@ -201,7 +128,7 @@ class LabelWorker(QThread):
 
         stats = {"islenen": 0, "tespitli": 0, "bos": 0, "atlanan": 0, "hatali": 0,
                  "tespit_toplam": 0, "sinif": {}}
-        used_stems = {}          # çıktı adı çakışmalarını engellemek için
+        adlar = AdUretici()      # çıktı adı çakışmalarını engeller
         prefix_bildirildi = False
 
         for idx, path in enumerate(images):
@@ -209,12 +136,7 @@ class LabelWorker(QThread):
                 self.log.emit("İptal edildi.")
                 break
 
-            stem = out_stem(path, cfg["img_dir"])
-            if stem in used_stems:                    # nadir: iki yol aynı ada düşerse
-                used_stems[stem] += 1
-                stem = f"{stem}__{used_stems[stem]}"
-            else:
-                used_stems[stem] = 0
+            stem = adlar.al(on_ekli_govde(path, cfg["img_dir"]))
             if not prefix_bildirildi and stem != os.path.splitext(os.path.basename(path))[0]:
                 prefix_bildirildi = True
                 self.log.emit("Alt klasördeki görsellere klasör ön eki ekleniyor "
@@ -229,44 +151,27 @@ class LabelWorker(QThread):
                 continue
 
             try:
-                res = model.predict(
-                    source=path,
-                    conf=cfg["conf"], iou=cfg["iou"], imgsz=cfg["imgsz"],
-                    device=cfg["device"], classes=cfg["classes"] or None,
-                    max_det=cfg["max_det"], verbose=False,
-                )[0]
-
-                boxes = res.boxes
-                n = 0 if boxes is None else len(boxes)
-                lines = []
-                if n:
-                    xywhn = boxes.xywhn.cpu().numpy()
-                    clss = boxes.cls.cpu().numpy().astype(int)
-                    confs = boxes.conf.cpu().numpy()
-                    # ROI süzgeci: ölçüt kutunun merkezi. xywhn zaten normalize
-                    # olduğu için görüntü boyutuna bakmaya gerek yok.
-                    if roi_poligonlari:
-                        secim = [i for i, (x, y, _w, _h) in enumerate(xywhn)
-                                 if roi_modulu.kutu_gecerli_normal(
-                                     roi_poligonlari, float(x), float(y))]
-                        if len(secim) != len(xywhn):
-                            roi_elenen += len(xywhn) - len(secim)
-                        xywhn = xywhn[secim]
-                        clss = clss[secim]
-                        confs = confs[secim]
-                        n = len(secim)
-                    for (x, y, w, h), c, cf in zip(xywhn, clss, confs):
-                        if cfg["save_conf"]:
-                            lines.append(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f} {cf:.4f}")
-                        else:
-                            lines.append(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f}")
-                        cname = names.get(int(c), str(c))
-                        stats["sinif"][cname] = stats["sinif"].get(cname, 0) + 1
-                    stats["tespit_toplam"] += n
+                goruntu = gorsel.oku(path)
+                if goruntu is None:
+                    raise OSError("görsel okunamadı")
+                h, w = goruntu.shape[:2]
+                tespitler = motor.calistir(Kare(goruntu=goruntu, indeks=idx,
+                                                kaynak=path))
+                if roi_poligonlari:
+                    icerde = [t for t in tespitler if roi_modulu.kutu_gecerli(
+                        roi_poligonlari, (t.x1, t.y1, t.x2, t.y2), w, h)]
+                    roi_elenen += len(tespitler) - len(icerde)
+                    tespitler = icerde
+                n = len(tespitler)
+                for t in tespitler:
+                    stats["sinif"][t.sinif_adi] = stats["sinif"].get(t.sinif_adi, 0) + 1
+                stats["tespit_toplam"] += n
+                lines = [etiket.satir_yaz(t.sinif, *t.yolo(w, h),
+                                          t.guven if cfg["save_conf"] else None)
+                         for t in tespitler]
 
                 if n or cfg["write_empty"]:
-                    with open(txt_path, "w", encoding="utf-8") as f:
-                        f.write("\n".join(lines) + ("\n" if lines else ""))
+                    etiket.yaz(txt_path, lines)
 
                 if cfg["copy_images"] and (n or cfg["write_empty"]):
                     dst = os.path.join(img_out_dir, stem + ext)
@@ -275,19 +180,15 @@ class LabelWorker(QThread):
 
                 # görselleştirme (önizleme ve/veya diske kayıt)
                 if cfg["show_preview"] or cfg["save_preview_files"]:
-                    drawn = res.plot()                       # BGR ndarray
+                    drawn = gorsel.kutulari_ciz(goruntu, tespitler)
                     if cfg["save_preview_files"]:
-                        cv2.imwrite(os.path.join(pred_dir, stem + ext), drawn)
+                        onizleme = os.path.join(pred_dir, stem + ext)
+                        if not gorsel.yaz(onizleme, drawn):
+                            self.log.emit(f"UYARI: önizleme yazılamadı: {onizleme}")
                     if cfg["show_preview"]:
-                        h0, w0 = drawn.shape[:2]
-                        scale = min(1.0, 900.0 / max(h0, w0))
-                        if scale < 1.0:
-                            drawn = cv2.resize(drawn, (int(w0 * scale), int(h0 * scale)),
-                                               interpolation=cv2.INTER_AREA)
-                        rgb = drawn[:, :, ::-1].copy()
-                        h1, w1 = rgb.shape[:2]
-                        self.preview.emit(
-                            QImage(rgb.data, w1, h1, 3 * w1, QImage.Format_RGB888).copy())
+                        self.preview.emit(bgr_qimage(drawn).scaled(
+                            900, 900, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                            if max(h, w) > 900 else bgr_qimage(drawn))
 
                 stats["islenen"] += 1
                 if n:
@@ -734,12 +635,12 @@ class MainWindow(QMainWindow):
                 self, "Görsel yok",
                 "Önce fotoğraf klasörünü seç — ROI bir örnek karenin üstüne çizilir.")
             return
-        kare = QPixmap(self._images[0])
+        kare = pixmap_oku(self._images[0])
         if kare.isNull():
             QMessageBox.warning(self, "Kare açılamadı",
                                 f"Örnek kare okunamadı:\n{self._images[0]}")
             return
-        from .roi_dialog import RoiDialog
+        from .ortak.roi_dialog import RoiDialog
         d = RoiDialog(self._img_dir, kare, self)
         if d.exec_():
             self._roi_ozeti_tazele()
@@ -843,7 +744,7 @@ class MainWindow(QMainWindow):
         # ROI dosyası klasörün yanında durur; klasör değişince özet de değişir
         if not self._img_dir:
             return
-        self._images = list_images(self._img_dir, self.recursive_chk.isChecked())
+        self._images = gorselleri_listele(self._img_dir, self.recursive_chk.isChecked())
         self.file_list.clear()
         for p in self._images:
             it = QListWidgetItem(os.path.basename(p))
@@ -884,10 +785,10 @@ class MainWindow(QMainWindow):
         if self._out_dir and self._img_dir:
             # çizimli kopya, çıktıdaki adıyla aranır (alt klasör ön eki dahil)
             pred = os.path.join(self._out_dir, "predictions",
-                                out_stem(path, self._img_dir) + os.path.splitext(path)[1])
+                                on_ekli_govde(path, self._img_dir) + os.path.splitext(path)[1])
             if os.path.exists(pred):
                 shown = pred
-        img = QImage(shown)
+        img = qimage_oku(shown)
         if img.isNull():
             self.preview.clear_image()
             return

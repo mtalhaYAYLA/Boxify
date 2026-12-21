@@ -2,18 +2,20 @@ import os
 from PyQt5.QtWidgets import (QMainWindow, QWidget, QSplitter, QListWidget,
                               QListWidgetItem, QVBoxLayout, QHBoxLayout,
                               QPushButton, QLabel, QFileDialog, QStatusBar,
-                              QMessageBox, QFrame, QAction, QShortcut,
-                              QInputDialog, QApplication)
+                              QMessageBox, QFrame, QAction, QShortcut)
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QKeySequence, QIcon, QPixmap
 
 from ..core.dataset import Dataset
 from ..core.annotation import BBox
+from ...ortak.gorsel_qt import pixmap_oku
 from .canvas import Canvas
 from .label_panel import LabelPanel, DEFAULT_COLORS
 from .sinif_popup import SinifPopup
 from .kucuk_resim import KucukResimIscisi, KUCUK
+from .tasima import TasimaDialog, TasimaIscisi, IlerlemePenceresi
 from .training_dialog import TrainingDialog
+from ....dil import tr
 
 
 GERI_AL_SINIRI = 100   # kare başına saklanan anlık görüntü sayısı
@@ -35,6 +37,7 @@ class MainWindow(QMainWindow):
         self._yapiskan_sinif = 0
         self._atanmamis = -1   # sınıfı henüz atanmamış taze kutunun indeksi
         self._izgara = True
+        self._supheliler = []  # kutu taşımada gözden geçirilmesi gereken kareler
         self._kucuk_isci = None
         self._kucuk_onbellek = {}
         self._build_ui()
@@ -129,7 +132,7 @@ class MainWindow(QMainWindow):
         eylemler gruplanıyor ve yıkıcı olan en altta, ayrı duruyor.
         """
         ray = QFrame()
-        ray.setFixedWidth(132)
+        ray.setFixedWidth(190)
         ray.setStyleSheet("background:#eceff3; border-left:1px solid #c9d1da;")
         v = QVBoxLayout(ray)
         v.setContentsMargins(8, 10, 8, 10)
@@ -141,7 +144,7 @@ class MainWindow(QMainWindow):
         v.addWidget(baslik)
 
         def arac(glif, metin, slot, tip=""):
-            b = QPushButton(f"{glif}   {metin}")
+            b = QPushButton(f"{glif}   {tr(metin)}")
             b.setToolTip(tip or metin)
             b.setMinimumHeight(32)
             b.setStyleSheet("text-align:left; padding:5px 8px;")
@@ -170,7 +173,11 @@ class MainWindow(QMainWindow):
 
         ayirici()
         arac("⇥", "Kutuları Taşı", self._kutulari_tasi,
-             "Bu karedeki kutuları sonraki karelere taşır (optik akışla takip)")
+             "Bu karedeki kutuları sonraki karelere taşır (yapay zekâ takibiyle)")
+        self.supheli_btn = arac(
+            "⚑", "Şüpheliler", self._sonraki_supheli,
+            "Kutu taşımada şüpheli bulunan karelere sırayla gider")
+        self.supheli_btn.setEnabled(False)
 
         v.addStretch()
         sil = arac("⌫", "Görseli Sil", self._gorseli_sil,
@@ -346,8 +353,11 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, "Resim Klasörü Seç")
         if not folder:
             return
-        self._autosave()
+        if not self._autosave():
+            return
         self.dataset.load_folder(folder)
+        self._supheliler = []
+        self._supheli_tazele()
         self.dataset.load_classes()
         if not self.dataset.label_classes:
             self.dataset.auto_detect_classes()
@@ -363,13 +373,18 @@ class MainWindow(QMainWindow):
         self.status.showMessage(msg)
 
     def _load(self, idx: int):
-        self._autosave()
+        if not self._autosave():
+            # Kaydedilemeyen kareden ayrılmak yapılan işi kaybettirirdi
+            self.img_list.blockSignals(True)
+            self.img_list.setCurrentRow(self.dataset.current_index)
+            self.img_list.blockSignals(False)
+            return
         self.dataset.current_index = idx
         ann = self.dataset.current_image
         if ann is None:
             return
 
-        pix = QPixmap(ann.image_path)
+        pix = pixmap_oku(ann.image_path)
         if pix.isNull():
             self.status.showMessage(f"Yüklenemedi: {ann.image_path}")
             return
@@ -501,7 +516,8 @@ class MainWindow(QMainWindow):
             cid = adlar.index(ad)
         else:
             renkler = DEFAULT_COLORS
-            self.dataset.add_class(ad, renkler[len(adlar) % len(renkler)])
+            self.dataset.add_class(
+                ad, renkler[len(adlar) % len(renkler)].getRgb()[:3])
             self.dataset.save_classes()
             self.label_panel.refresh(self.dataset.label_classes)
             cid = len(self.dataset.label_classes) - 1
@@ -568,7 +584,7 @@ class MainWindow(QMainWindow):
             return
 
         idx = self.dataset.current_index
-        etiket = ann.label_path()
+        etiket = ann.etiket_dosyasi
         silinen = []
         for yol in (ann.image_path, etiket):
             try:
@@ -593,25 +609,44 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ kayıt
 
-    def _autosave(self):
+    def _kaydet(self, ann, bos_da: bool = False) -> bool:
+        """Kareyi kaydet; disk dolu/salt okunursa söyle. → kaybolan bir şey yok"""
+        try:
+            ann.save(bos_da)
+            return True
+        except OSError as e:
+            QMessageBox.critical(self, "Kaydedilemedi",
+                                 f"{ann.etiket_dosyasi}\n{e}")
+            return False
+
+    def _autosave(self) -> bool:
+        """Kareden ayrılırken: yalnızca değişiklik varsa dosyaya yazar."""
         ann = self.dataset.current_image
-        if ann and ann.img_width > 0:
-            ann.save()
-            self._update_list_item(self.dataset.current_index)
+        if ann is None or ann.img_width <= 0:
+            return True
+        if not self._kaydet(ann):
+            return False
+        self._update_list_item(self.dataset.current_index)
+        return True
 
     def _save_current(self):
-        self._autosave()
+        ann = self.dataset.current_image
+        if ann is None or ann.img_width <= 0 or not self._kaydet(ann, bos_da=True):
+            return
+        self._update_list_item(self.dataset.current_index)
         self._refresh_labeled_count()
         self.status.showMessage("Kaydedildi.")
 
-    def _save_all(self):
+    def _save_all(self) -> bool:
         n = 0
         for ann in self.dataset.images:
-            if ann.img_width > 0:
-                ann.save()
+            if ann.img_width > 0 and ann.degisti:
+                if not self._kaydet(ann):
+                    return False
                 n += 1
         self._refresh_list()
         self.status.showMessage(f"{n} dosya kaydedildi.")
+        return True
 
     def _prev(self):
         if self.dataset.current_index > 0:
@@ -629,8 +664,6 @@ class MainWindow(QMainWindow):
         yazmak, yaptığı işi sessizce bozmak olurdu. Zincir, kutusu olan bir
         kareye gelince orada durur.
         """
-        from ..core.takip import KutuZinciri
-
         ann = self.dataset.current_image
         if ann is None or not ann.bboxes:
             QMessageBox.information(
@@ -638,108 +671,150 @@ class MainWindow(QMainWindow):
                 "Önce bu karede en az bir kutu çiz; taşınacak kutu yok.")
             return
 
-        kalan = len(self.dataset.images) - self.dataset.current_index - 1
+        baslangic = self.dataset.current_index
+        kalan = len(self.dataset.images) - baslangic - 1
         if kalan <= 0:
             QMessageBox.information(self, "Sonraki kare yok",
                                     "Bu son kare; taşınacak yer yok.")
             return
 
-        # Varsayılan 8: gerçek fabrika görüntüsünde ölçüldüğünde kutu ilk
-        # ~10 karede nesnenin üstünde kalıyor, sonra kaymaya başlıyor. Zincir
-        # zaten kayınca kendiliğinden duruyor ama cömert bir varsayılan
-        # vermek, insanı gözden geçirmeden güvenmeye iter.
-        adet, tamam = QInputDialog.getInt(
-            self, "Kutuları Taşı",
-            f"Kaç kareye taşınsın?  (sonrasında {kalan} kare var)\n\n"
-            f"Yalnızca hiç kutusu olmayan karelere yazılır; kutusu olan bir\n"
-            f"kareye gelinince zincir durur.\n"
-            f"Kutu nesneden kaymaya başlarsa zincir kendiliğinden kesilir —\n"
-            f"yine de taşınanları gözden geçir.",
-            min(8, kalan), 1, kalan)
-        if not tamam:
+        secim = self._tasima_sor(kalan)
+        if secim is None:
+            return
+        motor, adet = secim
+
+        if not self._autosave():
+            return
+        hedefler, durma = [], ""
+        for adim, hedef in enumerate(
+                self.dataset.images[baslangic + 1:baslangic + 1 + adet], 1):
+            if hedef.is_labeled:
+                durma = f"{adim}. karede zaten kutu var, üstüne yazılmadı"
+                break
+            hedefler.append(hedef)
+        if not hedefler:
+            QMessageBox.information(
+                self, "Taşınacak yer yok",
+                "Sonraki karede zaten kutu var; üstüne yazılmaz.")
             return
 
-        try:
-            import cv2
-            import numpy as np
-        except ImportError as e:
-            QMessageBox.critical(self, "opencv gerekli",
-                                 f"Takip için opencv gerekiyor:\n{e}")
-            return
-
-        def oku(yol):
-            try:
-                return cv2.imdecode(np.fromfile(yol, dtype=np.uint8),
-                                    cv2.IMREAD_COLOR)
-            except Exception:
-                return None
-
-        self._autosave()
-        baslangic = self.dataset.current_index
-        ilk_kare = oku(ann.image_path)
-        if ilk_kare is None:
-            QMessageBox.warning(self, "Kare okunamadı",
-                                "Bu karenin görseli okunamadı.")
-            return
         siniflar = [b.class_id for b in ann.bboxes]
-        zincir = KutuZinciri(ilk_kare, [(b.x1, b.y1, b.x2, b.y2)
-                                        for b in ann.bboxes])
+        yazilan, supheli = [], []
 
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        yazilan = dusen = 0
-        durma_sebebi = ""
-        try:
-            for adim in range(1, adet + 1):
-                idx = baslangic + adim
-                hedef = self.dataset.images[idx]
-                hedef.load()
-                if hedef.bboxes:
-                    durma_sebebi = (f"{adim}. karede zaten kutu var — "
-                                    f"üstüne yazılmadı, zincir durdu")
-                    break
-                sonraki_kare = oku(hedef.image_path)
-                if sonraki_kare is None:
-                    durma_sebebi = "kare okunamadı"
-                    break
+        def yaz(sira, en, boy, kutular, suphe):
+            hedef = hedefler[sira]
+            hedef.img_width, hedef.img_height = en, boy
+            hedef.bboxes = [BBox(*k, siniflar[i]) for i, k in kutular]
+            # Boş etiket dosyası "bu karede nesne yok" demek; geri alınırsa
+            # silinmeyip boş hâline dönmeli.
+            bos_vardi = os.path.exists(hedef.label_path())
+            hedef.save()
+            yazilan.append((hedef, bos_vardi))
+            if suphe:
+                supheli.append(hedef)
+            self._update_list_item(baslangic + 1 + sira)
 
-                onceki_canli = len(zincir.canli)
-                sonuc = zincir.adim(sonraki_kare)
-                dusen += onceki_canli - len(sonuc)
-                if not sonuc:
-                    durma_sebebi = (f"{adim}. karede durdu: "
-                                    f"{zincir.son_sebep or 'takip kayboldu'}")
-                    break
+        isci = TasimaIscisi(motor, ann.image_path,
+                            [(b.x1, b.y1, b.x2, b.y2) for b in ann.bboxes],
+                            [h.image_path for h in hedefler], self)
+        isci.kare.connect(yaz)
+        IlerlemePenceresi(isci, len(hedefler), self).exec_()
+        isci.wait()
 
-                pix = QPixmap(hedef.image_path)
-                if pix.isNull():
-                    durma_sebebi = "görsel yüklenemedi"
-                    break
-                hedef.img_width, hedef.img_height = pix.width(), pix.height()
-                hedef.bboxes = [BBox(k[0], k[1], k[2], k[3], siniflar[i])
-                                for i, k, _g in sonuc]
-                hedef.save()
-                self._update_list_item(idx)
-                yazilan += 1
-                QApplication.processEvents()
-        finally:
-            QApplication.restoreOverrideCursor()
-
+        self._supheliler = supheli
         self._refresh_labeled_count()
-        mesaj = f"{yazilan} kareye kutu taşındı."
-        if dusen:
-            mesaj += f" {dusen} kutu takip edilemeyip bırakıldı."
-        if durma_sebebi:
-            mesaj += f" ({durma_sebebi})"
-        self.status.showMessage(mesaj)
-        QMessageBox.information(
-            self, "Taşıma bitti",
-            mesaj + "\n\nTakip bir tahmindir — taşınan kutuları gözden geçir.")
+        self._supheli_tazele()
+        if isci.hata_metni:
+            QMessageBox.critical(self, "Taşıma yarıda kaldı", isci.hata_metni)
+            if not yazilan:
+                return
+        durma = isci.sebep or durma
+        self.status.showMessage(f"{len(yazilan)} kareye kutu taşındı.")
+
+        karar = self._tasima_sonucu(len(yazilan), len(supheli), durma)
+        if karar == "geri":
+            self._tasimayi_geri_al(yazilan)
+        elif karar == "supheli":
+            self._sonraki_supheli()
+
+    def _tasima_sor(self, kalan: int):
+        """→ (motor, kare sayısı) ya da vazgeçildiyse None."""
+        d = TasimaDialog(kalan, self)
+        return d.secim() if d.exec_() else None
+
+    def _tasima_sonucu(self, yazilan: int, supheli: int, durma: str) -> str:
+        """Sonucu göster → "tamam" | "supheli" | "geri"."""
+        kutu = QMessageBox(self)
+        kutu.setIcon(QMessageBox.Information)
+        kutu.setWindowTitle(tr("Taşıma bitti"))
+        kutu.setText(f"{yazilan} kareye kutu taşındı.")
+        satirlar = []
+        if durma:
+            satirlar.append(tr(f"Durma sebebi: {durma}"))
+        if supheli:
+            satirlar.append(tr(f"{supheli} kare şüpheli: kutu ani değişti ya da "
+                               f"bir nesne görünmedi. Önce onlara bak."))
+        satirlar.append(tr("Takip bir tahmindir — taşınan kutuları gözden geçir."))
+        kutu.setInformativeText("\n\n".join(satirlar))
+        bak = (kutu.addButton(tr("Şüphelilere bak"), QMessageBox.AcceptRole)
+               if supheli else None)
+        tamam = kutu.addButton(tr("Tamam"), QMessageBox.AcceptRole)
+        geri = (kutu.addButton(tr("Taşımayı geri al"), QMessageBox.DestructiveRole)
+                if yazilan else None)
+        kutu.setDefaultButton(bak or tamam)
+        kutu.setEscapeButton(tamam)
+        kutu.exec_()
+        basilan = kutu.clickedButton()
+        if bak is not None and basilan is bak:
+            return "supheli"
+        if geri is not None and basilan is geri:
+            return "geri"
+        return "tamam"
+
+    def _tasimayi_geri_al(self, yazilan):
+        """Az önce yazılan etiketleri kaldır (hepsi önceden kutusuzdu)."""
+        for hedef, bos_vardi in yazilan:
+            hedef.bboxes = []
+            try:
+                if bos_vardi:
+                    hedef.save()
+                else:
+                    os.remove(hedef.label_path())
+                    hedef.load()
+            except OSError as e:
+                QMessageBox.warning(self, "Silinemedi",
+                                    f"{hedef.label_path()}\n{e}")
+                break
+        self._supheliler = []
+        self._refresh_list()
+        self._supheli_tazele()
+        self.status.showMessage("Taşıma geri alındı.")
+
+    def _sonraki_supheli(self):
+        """Taşımada şüpheli bulunan sıradaki kareye git."""
+        while self._supheliler:
+            hedef = self._supheliler.pop(0)
+            # Liste nesneyi tutar, indeksi değil: arada görsel silinmiş olabilir
+            idx = next((i for i, a in enumerate(self.dataset.images)
+                        if a is hedef), -1)
+            if idx >= 0:
+                self._load(idx)
+                break
+        self._supheli_tazele()
+
+    def _supheli_tazele(self):
+        n = len(self._supheliler)
+        self.supheli_btn.setEnabled(n > 0)
+        self.supheli_btn.setToolTip(
+            f"Gözden geçirilecek {n} şüpheli kare var" if n
+            else "Kutu taşımada şüpheli bulunan karelere sırayla gider")
 
     def _open_training(self):
         if not self.dataset.images:
             QMessageBox.warning(self, "Uyarı", "Önce bir klasör açın.")
             return
-        self._save_all()
+        if not self._save_all():
+            return
         TrainingDialog(self.dataset, self).exec_()
 
     def _on_image_row_changed(self, row: int):
@@ -777,7 +852,7 @@ class MainWindow(QMainWindow):
             self._update_status()
 
     def _on_class_added(self, name, color):
-        self.dataset.add_class(name, color)
+        self.dataset.add_class(name, color.getRgb()[:3])
         self.dataset.save_classes()
         self.label_panel.refresh(self.dataset.label_classes)
         ann = self.dataset.current_image
@@ -785,8 +860,27 @@ class MainWindow(QMainWindow):
             self.canvas.set_annotations(ann.bboxes, self.dataset.label_classes)
 
     def _on_class_removed(self, idx: int):
-        self.dataset.remove_class(idx)
+        if not self._save_all():
+            return
+        ad = self.dataset.label_classes[idx].name
+        n = self.dataset.class_usage(idx)
+        if QMessageBox.question(
+                self, "Sınıfı sil",
+                f"'{ad}' sınıfı ve {n} kutusu silinecek; sonraki sınıfların "
+                f"numarası etiket dosyalarında bir azaltılacak. "
+                f"Geri alınamaz — devam edilsin mi?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            self.dataset.remove_class(idx)
+        except OSError as e:
+            QMessageBox.critical(self, "Kaydedilemedi", str(e))
+            return
         self.dataset.save_classes()
+        self._yiginlari_temizle()
+        self._refresh_list()
+        self._yapiskan_sinif = 0
         self.label_panel.refresh(self.dataset.label_classes)
         ann = self.dataset.current_image
         if ann:
@@ -813,7 +907,7 @@ class MainWindow(QMainWindow):
             self.canvas.set_annotations(ann.bboxes, self.dataset.label_classes)
 
     def _on_class_recolored(self, idx: int, color):
-        self.dataset.recolor_class(idx, color)
+        self.dataset.recolor_class(idx, color.getRgb()[:3])
         self.dataset.save_classes()
         self.label_panel.refresh(self.dataset.label_classes)
         ann = self.dataset.current_image
@@ -880,9 +974,13 @@ class MainWindow(QMainWindow):
             fname = os.path.basename(ann.image_path)
             self.status.showMessage(
                 f"{fname}  |  {ann.img_width}×{ann.img_height}  |  {len(ann.bboxes)} bbox"
+                + (f"  |  {ann.korunan_satir} poligon/bozuk satır korunuyor"
+                   if ann.korunan_satir else "")
             )
 
     def closeEvent(self, event):
-        self._autosave()
+        if not self._autosave():
+            event.ignore()
+            return
         self._kucuk_durdur()
         event.accept()

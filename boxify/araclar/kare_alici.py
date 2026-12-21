@@ -11,40 +11,10 @@ from PyQt5.QtCore import Qt, QUrl, QThread, pyqtSignal
 from PyQt5.QtMultimedia import QMediaPlayer, QMediaContent
 from PyQt5.QtMultimediaWidgets import QVideoWidget
 
-from ..tema import STYLE  # ortak açık tema — bkz. boxify/tema.py
 from ..klasor_ac import klasoru_ac
-from . import ffmpeg_yardim
+from ..adaptorler import ffmpeg, gorsel, kaynak_ac
+from ..cekirdek.metin import metin_ms, ms_ffmpeg, ms_metin
 
-
-def ms_to_str(ms: int) -> str:
-    ms = max(0, int(ms))
-    m = ms // 60000
-    s = (ms % 60000) // 1000
-    rem = ms % 1000
-    return f"{m:02d}:{s:02d}.{rem:03d}"
-
-
-def str_to_ms(text: str) -> int:
-    try:
-        text = text.strip()
-        left, right = (text.split(':', 1) if ':' in text else ('0', text))
-        m = int(left)
-        if '.' in right:
-            s_part, ms_part = right.split('.', 1)
-            ms = int((ms_part + '000')[:3])
-        else:
-            s_part, ms = right, 0
-        return (m * 60 + int(s_part)) * 1000 + ms
-    except Exception:
-        return -1
-
-
-def ms_to_ffmpeg(ms: int) -> str:
-    h = ms // 3600000
-    m = (ms % 3600000) // 60000
-    s = (ms % 60000) // 1000
-    r = ms % 1000
-    return f"{h:02d}:{m:02d}:{s:02d}.{r:03d}"
 
 
 class ExtractWorker(QThread):
@@ -64,13 +34,17 @@ class ExtractWorker(QThread):
         self.fmt        = fmt
 
     def run(self):
-        os.makedirs(self.out_dir, exist_ok=True)
+        try:
+            os.makedirs(self.out_dir, exist_ok=True)
+        except OSError as e:
+            self.error.emit(f"Çıktı klasörü oluşturulamadı: {e}")
+            return
         pattern = os.path.join(self.out_dir, f"kare_%05d.{self.fmt}")
 
         cmd = ["ffmpeg", "-y"]
         if self.use_range:
-            cmd += ["-ss", ms_to_ffmpeg(self.start_ms),
-                    "-to", ms_to_ffmpeg(self.end_ms)]
+            cmd += ["-ss", ms_ffmpeg(self.start_ms),
+                    "-to", ms_ffmpeg(self.end_ms)]
         cmd += ["-i", self.video_path,
                 "-vf", f"fps={self.fps_val}",
                 "-q:v", "2",
@@ -86,7 +60,7 @@ class ExtractWorker(QThread):
             )
         except FileNotFoundError:
             self.error.emit("ffmpeg bulunamadı. "
-                            + ffmpeg_yardim.kurulum_ipucu())
+                            + ffmpeg.kurulum_ipucu())
             return
         except Exception as e:
             self.error.emit(f"ffmpeg başlatılamadı: {e}")
@@ -132,9 +106,6 @@ class CanliYakalaIscisi(QThread):
 
     def run(self):
         import time as _t
-        import cv2
-        import numpy as np
-        from ..adaptorler import kaynak_ac
 
         try:
             kaynak = kaynak_ac(self.adres)
@@ -168,15 +139,11 @@ class CanliYakalaIscisi(QThread):
 
                     ad = f"{damga}_{yazilan:05d}.{self.bicim}"
                     yol = os.path.join(self.cikti, ad)
-                    try:
-                        ok, tampon = cv2.imencode("." + self.bicim, kare.goruntu)
-                        if ok:
-                            # imwrite yerine imencode+tofile: Türkçe/boşluklu
-                            # çıktı yollarında imwrite sessizce başarısız oluyor
-                            tampon.tofile(yol)
-                            yazilan += 1
-                    except Exception as e:
-                        self.log.emit(f"Kare yazılamadı: {e}")
+                    if not gorsel.yaz(yol, kare.goruntu):
+                        # Disk dolu ya da izin yok: her karede yeniden denemek
+                        # canlı kaynakta sonsuza kadar boşa döner
+                        raise OSError(f"kare yazılamadı: {yol}")
+                    yazilan += 1
                     self.ilerleme.emit(yazilan, self.adet)
                     if yazilan >= self.adet:
                         break
@@ -209,10 +176,10 @@ class MainWindow(QMainWindow):
         kurucudan, yani pencere daha gösterilmemişken çağrılıyor ve o aşamada
         açılan diyalog kabuğun donduğu izlenimi veriyor.
         """
-        self._ffmpeg_eksik = ffmpeg_yardim.eksik_olanlar(("ffmpeg",))
+        self._ffmpeg_eksik = ffmpeg.eksik_olanlar(("ffmpeg",))
         if not self._ffmpeg_eksik:
             return
-        uyari = ffmpeg_yardim.eksik_mesaji(self._ffmpeg_eksik, "kare çıkarma")
+        uyari = ffmpeg.eksik_mesaji(self._ffmpeg_eksik, "kare çıkarma")
         self.extract_btn.setToolTip(uyari)
         self.status.showMessage(uyari)
 
@@ -297,7 +264,7 @@ class MainWindow(QMainWindow):
         self.seek_slider.sliderPressed.connect(lambda: setattr(self, '_slider_pressed', True))
         self.seek_slider.sliderReleased.connect(self._slider_release)
         self.seek_slider.sliderMoved.connect(
-            lambda val: self.time_lbl.setText(f"{ms_to_str(val)} / {ms_to_str(self._duration)}"))
+            lambda val: self.time_lbl.setText(f"{ms_metin(val)} / {ms_metin(self._duration)}"))
         v.addWidget(self.seek_slider)
 
         row = QHBoxLayout()
@@ -402,7 +369,7 @@ class MainWindow(QMainWindow):
         h1.addWidget(self.start_edit)
         self.set_start_btn = QPushButton("Şimdiki An")
         self.set_start_btn.clicked.connect(
-            lambda: self.start_edit.setText(ms_to_str(self.player.position())))
+            lambda: self.start_edit.setText(ms_metin(self.player.position())))
         self.set_start_btn.setEnabled(False)
         h1.addWidget(self.set_start_btn)
         rv.addLayout(h1)
@@ -413,7 +380,7 @@ class MainWindow(QMainWindow):
         h2.addWidget(self.end_edit)
         self.set_end_btn = QPushButton("Şimdiki An")
         self.set_end_btn.clicked.connect(
-            lambda: self.end_edit.setText(ms_to_str(self.player.position())))
+            lambda: self.end_edit.setText(ms_metin(self.player.position())))
         self.set_end_btn.setEnabled(False)
         h2.addWidget(self.set_end_btn)
         rv.addLayout(h2)
@@ -541,12 +508,12 @@ class MainWindow(QMainWindow):
         self.set_start_btn.setEnabled(True)
         self.set_end_btn.setEnabled(True)
         # ffmpeg yoksa çıkarma düğmesi kapalı kalsın; sebebi ipucunda yazıyor
-        self._ffmpeg_eksik = ffmpeg_yardim.eksik_olanlar(("ffmpeg",))
+        self._ffmpeg_eksik = ffmpeg.eksik_olanlar(("ffmpeg",))
         self.extract_btn.setEnabled(not self._ffmpeg_eksik)
         self.setWindowTitle(f"Kare Alıcı — {os.path.basename(path)}")
         if self._ffmpeg_eksik:
             self.status.showMessage(
-                ffmpeg_yardim.eksik_mesaji(self._ffmpeg_eksik, "kare çıkarma"))
+                ffmpeg.eksik_mesaji(self._ffmpeg_eksik, "kare çıkarma"))
         else:
             self.status.showMessage(f"Yüklendi: {path}")
         self.result_lbl.setText("—")
@@ -568,13 +535,13 @@ class MainWindow(QMainWindow):
     def _on_position(self, pos: int):
         if not self._slider_pressed:
             self.seek_slider.setValue(pos)
-        self.time_lbl.setText(f"{ms_to_str(pos)} / {ms_to_str(self._duration)}")
+        self.time_lbl.setText(f"{ms_metin(pos)} / {ms_metin(self._duration)}")
 
     def _on_duration(self, dur: int):
         self._duration = dur
         self.seek_slider.setRange(0, dur)
-        self.end_edit.setText(ms_to_str(dur))
-        self.time_lbl.setText(f"00:00.000 / {ms_to_str(dur)}")
+        self.end_edit.setText(ms_metin(dur))
+        self.time_lbl.setText(f"00:00.000 / {ms_metin(dur)}")
 
     def _on_state(self, state):
         self.play_btn.setText(
@@ -594,7 +561,7 @@ class MainWindow(QMainWindow):
         if self._ffmpeg_eksik:
             QMessageBox.warning(
                 self, "ffmpeg bulunamadı",
-                ffmpeg_yardim.eksik_mesaji(self._ffmpeg_eksik, "kare çıkarma"))
+                ffmpeg.eksik_mesaji(self._ffmpeg_eksik, "kare çıkarma"))
             return
 
         interval = self.interval_spin.value()
@@ -603,8 +570,8 @@ class MainWindow(QMainWindow):
         use_range = self.range_chk.isChecked()
         start_ms = end_ms = 0
         if use_range:
-            start_ms = str_to_ms(self.start_edit.text())
-            end_ms   = str_to_ms(self.end_edit.text())
+            start_ms = metin_ms(self.start_edit.text())
+            end_ms   = metin_ms(self.end_edit.text())
             if start_ms < 0 or end_ms < 0:
                 QMessageBox.warning(self, "Hata", "Zaman formatı hatalı. Örnek: 00:13.500")
                 return

@@ -23,49 +23,18 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
 
-from ..tema import STYLE  # ortak açık tema — bkz. boxify/tema.py
-from .mlflow_kayit import onay_kutusu, kaydet as mlflow_kaydet
-from . import dayaniklilik as dyn
-from .model_bilgi import cihaz_combo_doldur
+from .ortak.mlflow_kutusu import onay_kutusu
+from .ortak.model_bilgi import cihaz_combo_doldur
+from ..adaptorler import dayaniklilik as dyn
+from ..adaptorler import gorsel, motor_ac, yolo_ac
+from ..adaptorler.cikarim import cpu_is_parcacigi
+from ..adaptorler.mlflow_kayit import kaydet as mlflow_kaydet
+from ..cekirdek import Kare
+from ..cekirdek.dosya import gorselleri_listele
+from ..cekirdek.geometri import iou
+from ..cekirdek.metin import dosya_boyutu
 
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 MODEL_EXTS = (".pt", ".onnx", ".engine", ".torchscript", ".xml", ".mlpackage")
-
-
-def list_images(folder: str, limit: int = 0) -> list:
-    out = []
-    for root, _d, files in os.walk(folder):
-        for f in sorted(files):
-            if f.lower().endswith(IMG_EXTS):
-                out.append(os.path.join(root, f))
-                if limit and len(out) >= limit:
-                    return out
-    return out
-
-
-def human_size(path: str) -> str:
-    try:
-        n = os.path.getsize(path)
-    except OSError:
-        return "?"
-    for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
-            return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
-        n /= 1024.0
-    return "?"
-
-
-def iou(a, b) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    if inter <= 0:
-        return 0.0
-    ua = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
-    return inter / ua if ua > 0 else 0.0
 
 
 # ─────────────────────────────────────────────── dışa aktarma
@@ -81,13 +50,7 @@ class ExportWorker(QThread):
     def run(self):
         cfg = self.cfg
         try:
-            from ultralytics import YOLO
-        except Exception as e:
-            self.log.emit(f"HATA: ultralytics yüklenemedi — {e}")
-            self.done.emit("")
-            return
-        try:
-            model = YOLO(cfg["model_path"])
+            model = yolo_ac(cfg["model_path"])
         except Exception as e:
             self.log.emit(f"HATA: model yüklenemedi — {e}")
             self.done.emit("")
@@ -125,7 +88,7 @@ class ExportWorker(QThread):
         sure = time.time() - t0
         path = str(out) if out else ""
         if path and os.path.exists(path):
-            self.log.emit(f"Tamam ({sure:.1f} sn): {path}  [{human_size(path)}]")
+            self.log.emit(f"Tamam ({sure:.1f} sn): {path}  [{dosya_boyutu(path)}]")
         else:
             self.log.emit(f"Bitti ({sure:.1f} sn) ama çıktı dosyası bulunamadı: {out}")
         self.done.emit(path)
@@ -195,25 +158,16 @@ class BenchWorker(QThread):
     def cancel(self):
         self._cancel = True
 
-    def _predict(self, model, path):
-        return model.predict(source=path, imgsz=self.cfg["imgsz"],
-                             conf=self.cfg["conf"], iou=self.cfg["iou_nms"],
-                             device=self.cfg["device"], max_det=self.cfg["max_det"],
-                             verbose=False)[0]
-
     def run(self):
         cfg = self.cfg
-        try:
-            from ultralytics import YOLO
-            import torch
-        except Exception as e:
-            self.log.emit(f"HATA: ultralytics/torch yüklenemedi — {e}")
-            self.result.emit({})
-            return
-
         if cfg["cpu_threads"]:
-            torch.set_num_threads(cfg["cpu_threads"])
-            self.log.emit(f"CPU iş parçacığı: {cfg['cpu_threads']}")
+            try:
+                cpu_is_parcacigi(cfg["cpu_threads"])
+                self.log.emit(f"CPU iş parçacığı: {cfg['cpu_threads']}")
+            except ImportError as e:
+                self.log.emit(f"HATA: torch yüklenemedi — {e}")
+                self.result.emit({})
+                return
 
         images = cfg["images"]
         rows = []
@@ -226,7 +180,10 @@ class BenchWorker(QThread):
                 break
             self.log.emit(f"── {os.path.basename(mpath)} ──")
             try:
-                model = YOLO(mpath)
+                motor = motor_ac(mpath, conf=cfg["conf"], iou=cfg["iou_nms"],
+                                 imgsz=cfg["imgsz"], cihaz=cfg["device"],
+                                 en_fazla=cfg["max_det"])
+                motor.yukle()
             except Exception as e:
                 self.log.emit(f"HATA: yüklenemedi — {e}")
                 continue
@@ -236,7 +193,7 @@ class BenchWorker(QThread):
                 if self._cancel:
                     break
                 try:
-                    self._predict(model, images[i % len(images)])
+                    self._cikar(motor, images[i % len(images)])
                 except Exception as e:
                     self.log.emit(f"HATA: çıkarım başarısız — {e}")
                     break
@@ -268,7 +225,7 @@ class BenchWorker(QThread):
                 path = images[i % len(images)]
                 t0 = time.perf_counter()
                 try:
-                    res = self._predict(model, path)
+                    tespitler = self._cikar(motor, path)
                 except Exception as e:
                     hata_sayisi += 1
                     son_hata = str(e)
@@ -288,12 +245,13 @@ class BenchWorker(QThread):
                         son_ornek = gecen
                         saglik.append(dyn.saglik_ornegi(gecen, wall[-1]))
                         self.progress.emit(int(gecen), int(soak_sn))
-                sp = getattr(res, "speed", None) or {}
+                sp = motor.son_hiz
                 pre.append(float(sp.get("preprocess", 0.0)))
                 inf.append(float(sp.get("inference", 0.0)))
                 post.append(float(sp.get("postprocess", 0.0)))
                 if cfg["compare"] and i < cfg["compare_n"]:
-                    preds.append(self._extract(res))
+                    preds.append([(t.sinif, t.guven, (t.x1, t.y1, t.x2, t.y2))
+                                  for t in tespitler])
                 step += 1
                 if soak_sn <= 0:
                     self.progress.emit(step, total_steps)
@@ -303,7 +261,7 @@ class BenchWorker(QThread):
 
             row = {
                 "model": mpath,
-                "boyut": human_size(mpath),
+                "boyut": dosya_boyutu(mpath),
                 "pre": statistics.mean(pre) if pre else 0.0,
                 "inf": statistics.mean(inf) if inf else 0.0,
                 "post": statistics.mean(post) if post else 0.0,
@@ -340,17 +298,13 @@ class BenchWorker(QThread):
         self.result.emit({"rows": rows, "iptal": self._cancel})
 
     @staticmethod
-    def _extract(res) -> list:
-        """Tahminleri (sınıf, güven, xyxy) listesine çevir."""
-        out = []
-        if res.boxes is None or not len(res.boxes):
-            return out
-        xyxy = res.boxes.xyxy.cpu().numpy()
-        clss = res.boxes.cls.cpu().numpy().astype(int)
-        cfs = res.boxes.conf.cpu().numpy()
-        for k in range(len(cfs)):
-            out.append((int(clss[k]), float(cfs[k]), tuple(xyxy[k].tolist())))
-        return out
+    def _cikar(motor, yol: str):
+        """Oku + çıkar. Dosya okuma bilerek süreye dahil: 'toplam' sütunu hep
+        böyle ölçüldü, eski raporlarla kıyaslanabilir kalsın."""
+        goruntu = gorsel.oku(yol)
+        if goruntu is None:
+            raise OSError(f"görsel okunamadı: {yol}")
+        return motor.calistir(Kare(goruntu=goruntu, kaynak=yol))
 
     @staticmethod
     def _compare(ref_list: list, cand_list: list) -> dict:
@@ -707,13 +661,17 @@ class MainWindow(QMainWindow):
         for p in paths:
             self._add_model_path(p)
 
+    def disaridan_al(self, veri: dict):
+        """Başka araçtan gelen model (`arac_istegi`)."""
+        self._add_model_path(veri.get("model") or "")
+
     def _add_model_path(self, path: str):
         if not path or not os.path.exists(path):
             return
         for i in range(self.model_list.count()):
             if self.model_list.item(i).data(Qt.UserRole) == path:
                 return
-        it = QListWidgetItem(f"{os.path.basename(path)}   [{human_size(path)}]")
+        it = QListWidgetItem(f"{os.path.basename(path)}   [{dosya_boyutu(path)}]")
         it.setData(Qt.UserRole, path)
         it.setToolTip(path)
         it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
@@ -822,7 +780,7 @@ class MainWindow(QMainWindow):
         if not os.path.isdir(d):
             QMessageBox.warning(self, "Klasör yok", "Ölçüm görselleri klasörünü seç.")
             return
-        images = list_images(d, limit=max(50, self.iters_spin.value()))
+        images = gorselleri_listele(d, sinir=max(50, self.iters_spin.value()))
         if not images:
             QMessageBox.warning(self, "Görsel yok", "Klasörde görsel bulunamadı.")
             return

@@ -41,6 +41,12 @@ pip install -r requirements.txt
 Başlıca bağımlılıklar: `PyQt5`, `numpy`, `opencv-python`, `ultralytics>=8.4`, `PyYAML`.
 TensorRT ve OpenVINO isteğe bağlıdır (yalnızca o export biçimleri için).
 
+> **Windows + NVIDIA:** `pip`'in varsayılan PyTorch'u Windows'ta ekran kartını kullanmaz. `.\kur.bat ortam`
+> doğrusunu kurar; elle kurduysan `python boxify.py --denetle` gereken komutu yazar.
+
+> **Şirkette ya da satarak kullanacaksan** önce [`docs/LISANSLAR.md`](docs/LISANSLAR.md) sayfasını oku:
+> ultralytics AGPL, PyQt5 GPL lisanslıdır.
+
 Ayrıca sistemde **ffmpeg** kurulu olmalı — Video Kırpıcı ve Kare Alıcı işi ona yaptırır.
 ffmpeg bir Python paketi değil, sistem paketidir; `pip` onu kuramaz:
 
@@ -93,7 +99,7 @@ Birkaç ayrıntı:
 
 - **GPU:** Apple donanımında CUDA yoktur, yerine Metal (MPS) vardır; listede `cuda:0` sunmak
   her karede `Invalid CUDA device` ile patlayan sessiz bir koşuya yol açıyordu. Seçenekler
-  artık platforma göre üretilir (`boxify/araclar/model_bilgi.py`).
+  artık platforma göre üretilir (`boxify/araclar/ortak/model_bilgi.py`).
 - **Eğitimde yükleyici süreci:** macOS ve Windows alt süreçleri `spawn` ile açar — her işçi
   yorumlayıcıyı sıfırdan kurar. Eğitim bir arka plan iş parçacığından başlatıldığı için bu,
   o iki sistemde takılmaya yol açabiliyor; varsayılan 0. Linux `fork` kullandığından 8 ile
@@ -196,6 +202,37 @@ git checkout main        # güncele dön
 | [`v4.3.0`](../../releases/tag/v4.3.0) | **⇩ COCO / Pascal VOC içe aktarma** + **⇥ takip destekli etiketleme** (kutuyu sonraki karelere taşıma) |
 | [`v5.0.0`](../../releases/tag/v5.0.0) | **Çekirdek/adaptör mimarisi**, **canlı kamera girişi**, **ilgi alanı (ROI)**, **MLflow**, **dayanıklılık koşusu**, yeniden yazılmış **Labelapp editörü** — **güncel sürüm** |
 
+### Sıradaki sürüm
+
+- **◈ Eğitim artık koşudan önce veriyi denetliyor.** Olmayan sınıf numarası, eksik ya da bozuk etiket,
+  val'de hiç örneği olmayan sınıf ve sızıntı baştan söyleniyor. Hazır ayarlar (hızlı / dengeli / en iyi),
+  yön önemliyse aynalamayı kapatma, sınıf bazında sonuç ve varsa test bölümü skoru eklendi. Bellek
+  yetmemesi gibi hatalar ne yapılacağıyla birlikte anlatılıyor.
+- **Sınıflandırma eğitimi.** Sınıf klasörlerini seç; bölünmemişse Boxify benzer kareleri ayırmadan böler.
+- **Araçlar birbirine bağlandı.** Veri Denetçi → Eğitim → Hata Analizi / Doğruluk Kıyası / Export, dosya
+  aramadan tek düğmeyle.
+- **⚙ Sistem Denetimi** — ekran kartı, PyTorch ve ffmpeg hazır mı, değilse hangi komut gerekli. Arayüz
+  açılmıyorsa: `python boxify.py --denetle`.
+- **Windows kurulumu** NVIDIA kart varsa ekran kartını kullanan PyTorch'u kuruyor.
+- **Taşınmış veri seti** (başka klasör ya da bilgisayar) eğitimde kendiliğinden bulunuyor.
+- **Gizlilik.** ultralytics'in kullanım istatistiği göndermesi kapatıldı.
+- **⚖ Doğruluk Kıyası** — etiketli veride çok modelli kıyas, sunum raporu ve MLflow kaydı.
+- **⇥ Akıllı takip (SAM 2)** — Kutuları Taşı artık dönen ve kapanan nesneyi de izliyor, şüpheli
+  kareleri işaretliyor, tek tıkla geri alınıyor.
+- **Mimari toparlandı** — etiket okuma, data.yaml yazma, dosya adı üretme gibi kurallar her araçta
+  ayrı ayrı yazılmıştı; tek yere alındı. Rehber: [`docs/MIMARI.md`](docs/MIMARI.md).
+- **Labelapp** — kareye bakmak artık etiket dosyasına dokunmuyor. Eskiden poligon ve güvenli (6
+  kolonlu) etiketler kareler arasında gezerken siliniyordu. Sınıf silince kalan sınıfların numarası
+  dosyalarda da düzeltiliyor; önce onay isteniyor.
+- **Etiketsiz kare** — gezinirken boş etiket dosyası oluşmuyor. "Bu karede nesne yok" demek için
+  kareyi açıp **Kaydet**e bas.
+- **Veri Denetçi** — `labels/train`, `labels/val` düzenini tanıyor; bölme ve karantina aynı adlı
+  dosyaların üstüne yazmıyor.
+- **Dışa aktarma** — klasörde önceki bir bölme varsa Labelapp yeni `veri_2` klasörüne yazıyor.
+- **Yan çekilmiş telefon fotoğrafları** Labelapp ve önizlemelerde eğitimin gördüğü yönde açılıyor.
+- **Beklenmeyen hata** uygulamayı kapatmıyor; pencerede gösterilip
+  `~/.config/boxify4/hatalar.log` dosyasına yazılıyor.
+
 ### 5.0.0'da neler değişti
 
 **Mimari.** Boxify dışarıya iki yerden bağlanıyor: kareyi nereden aldığı ve çıkarımı neyin
@@ -270,7 +307,7 @@ listesinden geliyor ve alan yazılabilir.
   birbirinin neredeyse aynısıdır. Aynı an hem train'e hem val'e düşünce doğrulama skoru şişiyor,
   model ezberlediği hâlde iyi görünüyordu. Gerçek karelerle ölçüldüğünde **4 sahnenin 3'ü ikiye
   bölünüyordu; gruplama sonrası sıfır.** Bölme artık Veri Denetçi ile aynı koddan geliyor
-  (`boxify/araclar/veri_bolme.py`) ve ikinci bir bölme kodu yok.
+  (`boxify/cekirdek/bolme.py`) ve ikinci bir bölme kodu yok.
 - **Eğitim öncesi sızıntı denetimi.** Eğitim başlamadan `data.yaml`'daki train ve val bölümleri
   yakın-kopya için taranır; ortak sahne bulunursa örnekleriyle birlikte söylenir ve eğitim
   kullanıcı onaylamadan başlamaz.
@@ -425,42 +462,36 @@ ve uygulama içinden eğitim başlatma da burada.
 karelerinden geldiği için 40 karelik bir klipte aynı nesneyi 40 kez çizmek gerekiyordu; bir kez
 çizip taşımak, sonra sapanları düzeltmek çok daha hızlı.
 
-Takip, Lucas-Kanade seyrek optik akışıyla yapılır: kutunun içinden köşe noktaları seçilir, bir
-sonraki karede nereye gittikleri bulunur, ortak hareketlerinden öteleme ve ölçek çıkarılır. Hazır
-OpenCV takipçileri yerine bu yöntem seçildi çünkü ötekiler ya `opencv-contrib` ya da indirilecek
-model ağırlığı istiyor; bu ise saf `opencv-python` ile çalışıyor ve ardışık karelerde (küçük
-hareket, benzer aydınlatma) hem hızlı hem kararlı.
+İki yöntem var; pencere açılınca seçilir:
+
+- **Akıllı takip (SAM 2)** — varsayılan. Nesnenin kendisini hatırlar; dönse, elle kapansa ya da
+  kaybolup geri gelse de izler. Model (162 MB) ilk kullanımda bir kez iner. Ekran kartı önerilir.
+- **Hızlı takip (optik akış)** — model gerektirmez. Az hareketli nesnede birkaç kare için uygun.
+
+Yedi gerçek paketleme videosunda, videonun 15 saniyesinden saniyede 4 kare alınarak ölçüldü.
+Referans, elle çizilmiş etiket değil, o iş için eğitilmiş YOLO modelinin güvenli tespitleri:
+
+| | Optik akış | SAM 2 |
+|---|---|---|
+| Referanslı 156 kutudan doğru taşınan (IoU ≥ 0.5) | 58 | **150** |
+| Referansla karşılaştırılabilen kutularda ortalama IoU | 0.86 | **0.90** |
+| Kare başına süre (RTX 5090, 2688×1520) | 43 ms | 74 ms |
 
 ![Takip destekli etiketleme](gorseller/takip.png)
 
 Takip bir tahmindir, o yüzden güvenlik kuralları var:
 
-- **Var olan kutunun üstüne yazılmaz.** Yalnızca hiç kutusu olmayan karelere yazılır; kutusu olan
-  bir kareye gelinince zincir orada durur. Elle çizdiğin bir kutuyu sessizce bozmak, hiç
-  taşımamaktan kötüdür.
-- **Zorlanmaz.** Geriye takip edip başlangıç kutusuna dönmeyen sonuç, yeterli nokta takip
-  edilemeyen ya da ölçeği makul aralığın dışına çıkan kutu bırakılır.
-- **Sınır dışına düşen kutu elenir.**
-- **Kayma yakalanır ve zincir kesilir.** Bu sonuncusu gerçek fabrika görüntüsünde ölçülerek
-  eklendi. İleri-geri tutarlılık tek başına yetmiyordu: kutu yavaşça nesneden kayarken akış kendi
-  içinde tutarlı kaldığı için güven 0.99'da duruyordu.
+- **Var olan kutunun üstüne yazılmaz.** Kutusu olan bir kareye gelinince durur.
+- **Nesne görünmüyorsa o kareye yazılmaz.** SAM 2 takibi sürdürür, nesne dönünce devam eder;
+  15 kare üst üste görünmezse bırakır.
+- **Şüpheli kareler işaretlenir.** Kutu bir karede 1.6 kattan çok büyür ya da küçülürse, model
+  kararsızsa ya da nesnelerden biri eksikse kare şüpheli sayılır. **⚑ Şüpheliler** bunlara
+  sırayla götürür. Tipik durum: ürün kâğıda sarılınca kutunun kâğıda geçmesi.
+- **Geri alınabilir.** Taşıma bitince açılan pencereden hepsi tek tıkla geri alınır.
+- **Optik akışta kayma zinciri keser.** Akış güveni kaymayı göremiyor (kutu nesneden tamamen
+  ayrıldığında bile 0.99), bu yüzden kutunun içi ilk çizdiğin kareyle karşılaştırılıyor.
 
-  | kare | akış güveni | IoU (gerçek kutuya göre) |
-  |---|---|---|
-  | 5 | 0.99 | 0.95 |
-  | 10 | 0.99 | 0.81 |
-  | 20 | 0.99 | 0.62 |
-  | 30 | 0.99 | 0.37 |
-  | 50 | 1.00 | **0.08** |
-
-  Yani güven "kutu hâlâ nesnenin üstünde mi" sorusunu değil, "noktalar tutarlı hareket etti mi"
-  sorusunu yanıtlıyordu — arka planı takip etmeye başlayınca da tutarlı kalıyordu. Artık kutunun
-  içindeki görüntü **senin çizdiğin ilk kareyle** karşılaştırılıyor; bu ölçü kaymayla birlikte
-  düşüyor ve zinciri kesiyor. Aynı görüntüde zincir artık 11. karede duruyor ve yazılan 10 karenin
-  hepsinde IoU ≥ 0.81.
-
-**Beklenti:** takip birkaç kare için güvenilir, onlarca kare için değil. Varsayılan 8 kare;
-zaten kayınca kendiliğinden kesiliyor. Taşınanları yine de gözden geçir.
+Şüpheli işareti her hatayı yakalamaz; taşınanları yine de gözden geçir.
 
 ### ☰ Veri Denetçi — denetle, kopyaları ayıkla, sızıntısız böl
 
@@ -692,7 +723,7 @@ Kendi boyamasını yapan widget'lar (ör. Eğitim'deki kayıp/mAP eğrisi) rengi
 ## Testler
 
 ```bash
-./testler/calistir.sh          # hepsi (16 test)
+./testler/calistir.sh          # hepsi (21 test)
 ./testler/calistir.sh hizli    # ekran gerektirenleri atla
 ```
 
@@ -709,31 +740,29 @@ eşitliği, dört dil/tema kombinasyonu, yol hafızası. Hangi testin neyi korud
 
 ## Mimari — çekirdek ve adaptörler
 
-Boxify dışarıya iki yerden bağlanıyor: **kareyi nereden aldığı** ve **çıkarımı neyin yaptığı**.
-Bu iki yer port olarak tanımlı; geri kalan her şey (etiket dosyaları, veri seti düzeni, raporlar)
-zaten kendi içinde.
+Boxify üç katmandan oluşur; her katman yalnızca altındakini tanır:
 
 ```text
-boxify/cekirdek/     portlar + veri tipleri — PyQt5, ultralytics, tensorrt, cv2 İMPORT EDİLMEZ
-   portlar.py           KareKaynagi · CikarimMotoru
-   tipler.py            Kare · Tespit · KaynakBilgi
-
-boxify/adaptorler/   portların somut karşılıkları
-   kaynak.py            klasör · video · USB kamera · RTSP · Hikvision (MVS SDK)
-   cikarim.py           ultralytics · ham TensorRT
+boxify/araclar/      pencereler ve arka plan işçileri (PyQt5)
+      ↓
+boxify/adaptorler/   dış dünya: ultralytics, OpenCV, kameralar, SAM 2, MLflow, ffmpeg
+      ↓
+boxify/cekirdek/     kurallar ve portlar: yalnız standart kütüphane, numpy, PyYAML
 ```
 
-Kural yorumda değil testte duruyor: `testler/test_mimari.py` çekirdeğin import satırlarını
-tarıyor ve arayüz/donanım paketi görürse düşüyor. Ayrıca çekirdeği ayrı bir süreçte tek başına
-import edip çalıştığını doğruluyor.
+Portlar: `KareKaynagi` (kare nereden gelir), `CikarimMotoru` (tespiti kim yapar), `Takipci` (kutu
+sonraki kareye nasıl taşınır). `testler/test_mimari.py` bütün import satırlarını okur; bir araç
+doğrudan ultralytics'i ya da çekirdek PyQt5'i çağırırsa dosya ve satırıyla düşer.
 
 Pratikte kazandırdığı: **kaynak adresi tek bir metin alanı.** Kullanıcı `kamera:0`, `rtsp://…`
 ya da `hik:192.168.1.64` yazıyor; hangi adaptörün açılacağına adres karar veriyor. Yeni bir
-kamera türü eklemek ne arayüzü ne araçları değiştiriyor — `kaynak.py`'ye bir sınıf ekleniyor.
+kamera türü eklemek ne arayüzü ne araçları değiştiriyor.
 
-Aynı biçimde `.engine` bir model verildiğinde ve donanım uygunsa **ham TensorRT** yolu
-kullanılıyor (önceden ayrılmış GPU tamponları, tek stream — gecikme dalgalanmasını düşürmenin
-yolu bu); uygun değilse sessizce ultralytics motoruna düşülüyor ve kullanıcı bir şey kaybetmiyor.
+Yeni araç, kamera, motor ya da takip yöntemi ekleme adımları:
+**[`docs/MIMARI.md`](docs/MIMARI.md)**.
+
+`.engine` modeller ultralytics üzerinden çalışır. Ham TensorRT motoru da depoda var ama deneysel:
+kendiliğinden seçilmez, kodda `motor_ac(yol, ham_tensorrt=True)` ile istenir.
 
 ### Hikrobot kameralar ve MVS SDK
 
@@ -779,33 +808,40 @@ Boxify/
 ├── kur.sh                    # macOS (Boxify.app) ve Linux (boxify.desktop) kurulumu
 ├── kur.bat / kur.ps1         # Windows masaüstü + Başlat Menüsü kısayolu
 ├── gorseller/                # ekran görüntüleri
-├── testler/                  # 16 test + sahte ultralytics + calistir.sh
+├── testler/                  # 21 test + sahte ultralytics + calistir.sh
+├── docs/MIMARI.md            # mimari rehberi: katmanlar, portlar, "yeni X nasıl eklenir"
 └── boxify/
     ├── __init__.py           # sürüm bilgisi (5.0.0)
+    ├── ana_pencere.py        # kabuk: kenar çubuğu + sayfa yığını + dil değiştirici
     ├── dil.py                # TR/EN dil eklentisi: sözlük + PyQt çeviri yamaları
     ├── tema.py               # açık/koyu tema: palet + stil renk çevirisi
     ├── proje.py              # dosya diyaloglarının son kullandığı klasör hafızası
+    ├── hata_yakala.py        # beklenmeyen hata uygulamayı kapatmasın, günlüğe yazılsın
     ├── gstreamer_yardim.py   # Linux'a özgü GStreamer/glib düzeltmesi
     ├── klasor_ac.py          # işletim sistemine göre "klasörü aç"
-    ├── ana_pencere.py        # kabuk: kenar çubuğu + sayfa yığını + dil değiştirici
-    ├── sayfalar/
-    │   ├── anasayfa.py       # kartlı karşılama panosu
-    │   └── ipuclari.py       # genel akış + araç bazlı ipuçları
-    └── araclar/
+    ├── sayfalar/             # ana sayfa ve ipuçları
+    ├── cekirdek/             # KURALLAR
+    │   ├── portlar.py        # KareKaynagi · CikarimMotoru · Takipci
+    │   ├── tipler.py         # Kare · Tespit · KaynakBilgi
+    │   ├── dosya.py          # görsel ↔ etiket eşlemesi, çakışmayan çıktı adları
+    │   ├── etiket.py         # YOLO .txt okuma, denetleme, yazma
+    │   ├── veri_yaml.py      # data.yaml ve sınıf adları
+    │   ├── bolme.py          # yakın-kopya gruplama + sızıntısız bölme
+    │   └── roi.py · geometri.py · metin.py
+    ├── adaptorler/           # DIŞ DÜNYA
+    │   ├── kaynak.py         # klasör, video, USB/RTSP kamera, Hikrobot
+    │   ├── cikarim.py        # ultralytics (ve deneysel ham TensorRT)
+    │   ├── takip_akis.py · takip_sam.py
+    │   ├── gorsel.py         # görsel oku/yaz, kutu çiz
+    │   └── mlflow_kayit.py · dayaniklilik.py · ffmpeg.py
+    └── araclar/              # PENCERELER
         ├── __init__.py       # araç kaydı (ad, açıklama, ipuçları, modül)
-        ├── model_bilgi.py    # model sınıf adlarını arka planda okuyan ortak yardımcı
-        ├── ffmpeg_yardim.py  # ffmpeg denetimi + platforma uygun kurulum ipucu
-        ├── veri_bolme.py     # yakın-kopya gruplama + sızıntısız bölme (tek doğru kaynak)
-        ├── veri_birlestir.py # veri seti birleştirme + sınıf eşleme diyalogu
-        ├── veri_ice_aktar.py # COCO / Pascal VOC → YOLO çevirici
-        ├── video_kirpici.py
-        ├── kare_alici.py
-        ├── oto_label.py
-        ├── labelapp/         # core/ (veri + takip) + ui/ (arayüz) paketi
-        ├── veri_denetci.py
-        ├── egitim.py
-        ├── hata_analizi.py
-        ├── model_karsilastir.py
+        ├── ortak/            # araçların paylaştığı Qt parçaları (model seçici, ROI, …)
+        ├── video_kirpici.py · kare_alici.py · oto_label.py
+        ├── labelapp/         # core/ (veri) + ui/ (arayüz)
+        ├── veri_denetci.py · veri_birlestir.py · veri_ice_aktar.py
+        ├── egitim.py · hata_analizi.py · model_karsilastir.py
+        ├── dogruluk_kiyasi.py · kiyas_cekirdek.py
         └── model_export.py
 ```
 
@@ -823,7 +859,7 @@ tag'e geçebilirsin — bkz. [Sürüm geçmişi](#sürüm-geçmişi).
   export işleri arka planda sürer.
 - **Model üstverisi arka planda okunur:** Model seçildiğinde sınıf adları için gereken
   `from ultralytics import YOLO` ilk çağrıda torch'u da yükler (saniyeler sürer). Bu okuma ortak
-  bir yardımcıya (`araclar/model_bilgi.py`) alındı; Model Karşılaştır, Oto Label ve Hata Analizi
+  bir yardımcıya (`araclar/ortak/model_bilgi.py`) alındı; Model Karşılaştır, Oto Label ve Hata Analizi
   bunu kullanır, dolayısıyla model seçmek arayüzü kilitlemez.
 - **Sayfa geçişleri:** Araçlar tek başına çalışmak için kendilerine geniş bir alt boyut sınırı
   koyar (ör. 1360×840). Yığına doğrudan gömülseler bu sınır ana pencereye taşınır ve her yeni
@@ -842,7 +878,7 @@ tag'e geçebilirsin — bkz. [Sürüm geçmişi](#sürüm-geçmişi).
 - **Kurucuda modal diyalog yok:** Henüz gösterilmemiş bir pencereye bağlanan modal uyarı bazı
   masaüstlerinde diğer pencerelerin arkasında kalıp uygulamayı kilitlenmiş gösterir. Eksik ffmpeg
   gibi uyarılar bu yüzden durum çubuğunda verilir, modal kutu yalnızca ilgili işleme basılınca
-  çıkar. Denetim ve kurulum ipucu tek yerde: `boxify/araclar/ffmpeg_yardim.py`.
+  çıkar. Denetim ve kurulum ipucu tek yerde: `boxify/adaptorler/ffmpeg.py`.
 - **İş parçacığında dış süreç:** `subprocess.Popen` bir QThread içinde `FileNotFoundError`
   atarsa hiçbir sinyal çıkmaz ve arayüz ilerlemeyen bir çubukta asılı kalır. ffmpeg çağıran
   işçiler bu yüzden `Popen`'i her zaman try/except içinde açar ve hatayı `error` sinyaliyle
@@ -857,7 +893,7 @@ tag'e geçebilirsin — bkz. [Sürüm geçmişi](#sürüm-geçmişi).
   başlığıdır — her alan kendi hafızasını tutar, çıktı klasörü seçerken model klasörü
   önerilmez. Çağıran zaten bir başlangıç verdiyse ona dokunulmaz.
 - **Tek bölme kodu:** Yakın-kopya gruplaması ve train/val/test dağıtımı yalnızca
-  `boxify/araclar/veri_bolme.py`'de. Bir zamanlar iki uygulama vardı — Veri Denetçi'ninki gruplu,
+  `boxify/cekirdek/bolme.py`'de. Bir zamanlar iki uygulama vardı — Veri Denetçi'ninki gruplu,
   Labelapp'inki `random.shuffle` — ve eğitim düğmesi yanlış olana bağlıydı. İkinci bir bölme kodu
   yazılmamalı: bir grubun ikiye ayrılması sessizce şişik bir mAP üretir.
 - **Eğitim metin betiği değil:** Eğitim eskiden Python kaynağını f-string ile kurup `python -c`

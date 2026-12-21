@@ -8,25 +8,15 @@ düşer, val ölçümü şişer ve model ezberlediği hâlde iyi görünür. Bur
 Bölme yapan her yer (Veri Denetçi ve Labelapp'in veri seti dışa aktarımı) bu
 modülü kullanır; ikinci bir bölme kodu yazılmamalıdır.
 
-Bağımlılık: numpy (+ dHash için opencv). PyQt5 ve ultralytics gerekmez.
+Görsel okunmaz; parmak izlerini çağıran verir (`adaptorler/gorsel.parmak_izi`).
 """
 
-import os
+import random
 
 import numpy as np
 
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
-
 
 # ── Yakın-kopya bulma ───────────────────────────────────────────────────────
-
-def dhash64(gray) -> int:
-    """8x8 fark hash'i (dHash) — yakın-kopya karşılaştırması için."""
-    import cv2
-    small = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
-    diff = (small[:, 1:] > small[:, :-1]).flatten().astype(np.uint8)
-    return int.from_bytes(np.packbits(diff).tobytes(), "big")
-
 
 def group_duplicates(hashes: list, thresh: int) -> list:
     """Hamming mesafesi eşiğin altındaki hash'leri gruplar (birleşim-bul).
@@ -71,36 +61,15 @@ def group_duplicates(hashes: list, thresh: int) -> list:
     return [sorted(v) for v in groups.values() if len(v) > 1]
 
 
-def kopya_grup_anahtarlari(yollar: list, thresh: int = 5, ilerleme=None) -> list:
-    """Görsel yollarını okuyup her birine bir grup anahtarı üretir.
+def grup_anahtarlari(izler: list, thresh: int = 5) -> list:
+    """Her görsele bir grup anahtarı üretir.
 
-    Aynı sahnenin tekrar eden kareleri aynı anahtarı alır; benzeri olmayan
-    görsel kendi başına bir grup olur. Görsel okunamazsa yine tek başına kalır
-    — bölme yapılamamasındansa o karenin gruplanmaması yeğdir.
-
-    ilerleme: opsiyonel `callable(okunan, toplam)` geri çağrımı.
+    izler: görsel başına parmak izi (dHash) ya da okunamadıysa None. Aynı
+    sahnenin tekrar eden kareleri aynı anahtarı alır; benzeri olmayan ya da
+    okunamayan görsel tek başına bir grup olur.
     """
-    try:
-        import cv2
-    except ImportError:
-        return [f"tek{i}" for i in range(len(yollar))]
-
-    hashes = []
-    for i, p in enumerate(yollar):
-        h = None
-        try:
-            gray = cv2.imdecode(np.fromfile(p, dtype=np.uint8),
-                                cv2.IMREAD_GRAYSCALE)
-            if gray is not None:
-                h = dhash64(gray)
-        except Exception:
-            h = None
-        hashes.append(h)
-        if ilerleme is not None:
-            ilerleme(i + 1, len(yollar))
-
-    anahtarlar = [f"tek{i}" for i in range(len(yollar))]
-    for gid, grup in enumerate(group_duplicates(hashes, thresh)):
+    anahtarlar = [f"tek{i}" for i in range(len(izler))]
+    for gid, grup in enumerate(group_duplicates(izler, thresh)):
         for i in grup:
             anahtarlar[i] = f"dup{gid}"
     return anahtarlar
@@ -118,8 +87,6 @@ def bolumlere_dagit(grup_anahtarlari: list, oranlar, seed: int = 42) -> dict:
     Her grup, hedefine en çok uzak düşen bölüme konur; böylece oranlar korunur
     ama bir grup asla bölünmez. Aynı `seed` aynı bölmeyi verir.
     """
-    import random
-
     toplam_oran = float(sum(oranlar)) or 1.0
     oranlar = [r / toplam_oran for r in oranlar]
 
@@ -163,19 +130,3 @@ def grup_ozeti(grup_anahtarlari: list) -> str:
         sayim[k] = sayim.get(k, 0) + 1
     return (f"{len(grup_anahtarlari)} görsel, {len(sayim)} grup "
             f"(en büyük grup {max(sayim.values())} kare)")
-
-
-def gorselleri_listele(kok: str, alt_klasorler: bool = True) -> list:
-    """Klasördeki desteklenen görselleri sıralı olarak döndürür."""
-    bulunan = []
-    if alt_klasorler:
-        for dizin, _alt, dosyalar in os.walk(kok):
-            for ad in dosyalar:
-                if ad.lower().endswith(IMG_EXTS):
-                    bulunan.append(os.path.join(dizin, ad))
-    else:
-        for ad in os.listdir(kok):
-            p = os.path.join(kok, ad)
-            if os.path.isfile(p) and ad.lower().endswith(IMG_EXTS):
-                bulunan.append(p)
-    return sorted(bulunan)

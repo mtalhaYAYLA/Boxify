@@ -139,19 +139,23 @@ def kaydet(cikti_klasoru: str, deney: str, tur_adi: str,
         return f"MLflow'a yazılamadı ({type(e).__name__}: {e}). Ölçüm sonucu etkilenmedi."
 
 
-def onay_kutusu(metin: str = "MLflow'a da kaydet"):
-    """Araçlarda aynı görünen onay kutusu; mlflow yoksa kapalı ve açıklamalı."""
-    from PyQt5.QtWidgets import QCheckBox
+def egitim_kaydini_ayarla(acik: bool, cikti_klasoru: str = "", tur_adi: str = ""):
+    """ultralytics'in kendi eğitim kaydını açıkça aç ya da kapat.
 
-    kutu = QCheckBox(metin)
-    if mlflow_var():
-        kutu.setToolTip(
-            "Ölçüm sonuçları çıktı klasörünün altındaki mlflow/ dizinine\n"
-            "yazılır. Sunucu gerekmez; incelemek için:\n"
-            "  mlflow ui --backend-store-uri sqlite:///<çıktı>/mlflow/mlflow.db")
-    else:
-        kutu.setEnabled(False)
-        kutu.setToolTip(
-            "MLflow kurulu değil. Kurmak için:  pip install mlflow\n"
-            "Kurulu olmaması hiçbir aracı engellemez.")
-    return kutu
+    ultralytics'te bu kayıt varsayılan olarak **açıktır**: mlflow kurulu bir
+    makinede eğitim, kimse istemeden ./mlruns altına yazmaya başlar. Bu yüzden
+    kapalı durum da açık durum kadar açıkça yazılır.
+    """
+    try:
+        from ultralytics.utils import SETTINGS
+    except Exception:
+        return
+    if acik:
+        os.makedirs(depo_yolu(cikti_klasoru), exist_ok=True)
+        os.environ["MLFLOW_TRACKING_URI"] = izleme_adresi(cikti_klasoru)
+        os.environ["MLFLOW_EXPERIMENT_NAME"] = "boxify-egitim"
+        os.environ["MLFLOW_RUN"] = tur_adi
+    try:
+        SETTINGS["mlflow"] = bool(acik)
+    except Exception:
+        pass

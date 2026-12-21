@@ -39,6 +39,27 @@ function Get-Conda {
     return $null
 }
 
+# Windows'ta pip'in varsayilan PyTorch'u ekran kartini KULLANMAZ; NVIDIA kart
+# varsa once dogru surum kurulmali. Surucu CUDA 13 desteklemiyorsa cu126.
+function Install-Paketler($py) {
+    & $py -m pip install --upgrade pip | Out-Null
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        & $py -c "import torch, sys; sys.exit(not torch.cuda.is_available())" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            $tablo = (& nvidia-smi) -join "`n"
+            $dizinAdi = "cu126"
+            if ($tablo -match "CUDA Version:\s*(\d+)" -and [int]$Matches[1] -ge 13) { $dizinAdi = "cu130" }
+            Write-Host "NVIDIA ekran karti bulundu, PyTorch ($dizinAdi) kuruluyor..."
+            & $py -m pip install --upgrade --force-reinstall torch torchvision --index-url "https://download.pytorch.org/whl/$dizinAdi" | Out-Host
+            if ($LASTEXITCODE -ne 0) { Write-Host "UYARI: ekran karti destekli PyTorch kurulamadi, islemci surumu kullanilacak." }
+        }
+    }
+    & $py -m pip install -r (Join-Path $Dizin "requirements.txt") | Out-Host
+    if ($LASTEXITCODE -ne 0) { return $false }
+    & $py (Join-Path $Dizin "boxify.py") --denetle | Out-Host
+    return $true
+}
+
 function Install-Conda-Env {
     $conda = Get-Conda
     if (-not $conda) { return $false }
@@ -56,9 +77,7 @@ function Install-Conda-Env {
     if (-not (Test-Path $py)) { Write-Host "HATA: python bulunamadi: $py"; return $false }
 
     Write-Host "Bagimliliklar kuruluyor..."
-    & $py -m pip install --upgrade pip | Out-Null
-    & $py -m pip install -r (Join-Path $Dizin "requirements.txt")
-    if ($LASTEXITCODE -ne 0) { return $false }
+    if (-not (Install-Paketler $py)) { return $false }
 
     Write-Host ""
     Write-Host "Tamam: conda ortami hazir -> $OrtamAdi"
@@ -80,9 +99,7 @@ function Install-Venv-Env {
         Write-Host "venv zaten var: $venv"
     }
     Write-Host "Bagimliliklar kuruluyor..."
-    & $py -m pip install --upgrade pip | Out-Null
-    & $py -m pip install -r (Join-Path $Dizin "requirements.txt")
-    if ($LASTEXITCODE -ne 0) { return $false }
+    if (-not (Install-Paketler $py)) { return $false }
     Write-Host ""
     Write-Host "Tamam: venv hazir -> $venv"
     Write-Host "  Elle kullanmak icin:  $venv\Scripts\activate; python `"$Dizin\boxify.py`""

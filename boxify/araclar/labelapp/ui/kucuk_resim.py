@@ -10,8 +10,10 @@ QImage üretir, ana taraf onu QPixmap'e çevirir.
 
 import os
 
-from PyQt5.QtCore import QThread, pyqtSignal, Qt, QSize
+from PyQt5.QtCore import QThread, pyqtSignal, QSize
 from PyQt5.QtGui import QImage
+
+from ...ortak.gorsel_qt import qimage_oku
 
 KUCUK = QSize(104, 78)
 
@@ -34,11 +36,9 @@ class KucukResimIscisi(QThread):
             try:
                 if not os.path.exists(yol):
                     continue
-                img = QImage(yol)
-                if img.isNull():
+                kucuk = qimage_oku(yol, KUCUK)
+                if kucuk.isNull():
                     continue
-                kucuk = img.scaled(KUCUK, Qt.KeepAspectRatio,
-                                   Qt.SmoothTransformation)
             except Exception:
                 continue
             if self._dur:

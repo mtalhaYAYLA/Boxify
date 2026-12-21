@@ -20,6 +20,9 @@ import shutil
 import time
 from datetime import datetime
 
+from ..adaptorler.cikarim import veri_cozumle
+from ..cekirdek import etiket, veri_yaml
+
 # (anahtar, başlık, büyük-olan-iyi-mi)
 SUTUNLAR = [
     ("map50", "mAP50", True),
@@ -72,25 +75,7 @@ def _imgsz_sayi(deger, varsayilan=640) -> int:
 
 def veri_siniflari(yaml_yolu: str) -> dict:
     """data.yaml'daki sınıf adları → {id: ad}. Okunamazsa boş sözlük."""
-    veri = _yaml_oku(yaml_yolu)
-    adlar = veri.get("names") or {}
-    if isinstance(adlar, list):
-        return {i: str(a) for i, a in enumerate(adlar)}
-    if isinstance(adlar, dict):
-        try:
-            return {int(k): str(v) for k, v in adlar.items()}
-        except (TypeError, ValueError):
-            return {}
-    return {}
-
-
-def _yaml_oku(yol: str) -> dict:
-    try:
-        import yaml
-        with open(yol, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
-    except Exception:
-        return {}
+    return veri_yaml.siniflar(yaml_yolu)
 
 
 def sinif_uyumu(model_siniflari: dict, veri_siniflari_: dict) -> str:
@@ -264,12 +249,10 @@ def _veri_coz(yaml_yolu: str) -> dict:
     Mümkünse ultralytics'in kendi çözücüsü kullanılır (göreli `path`'i aynı
     kurallarla yorumlasın diye); yoksa yaml'ın klasörüne göre çözülür.
     """
-    try:
-        from ultralytics.data.utils import check_det_dataset
-        return dict(check_det_dataset(yaml_yolu, autodownload=False))
-    except Exception:
-        pass
-    veri = dict(_yaml_oku(yaml_yolu))
+    cozulmus = veri_cozumle(yaml_yolu)
+    if cozulmus:
+        return cozulmus
+    veri = veri_yaml.oku(yaml_yolu)
     kok = veri.get("path") or "."
     if not os.path.isabs(kok):
         kok = os.path.join(os.path.dirname(os.path.abspath(yaml_yolu)), kok)
@@ -338,28 +321,19 @@ def eslemeli_veri_kur(yaml_yolu: str, bolum: str, model_adlari: dict,
                 kaynak_dosya = os.path.join(kok, ad)
                 goreli = os.path.relpath(kaynak_dosya, etk_kaynak)
                 hedef_dosya = os.path.join(parca, "labels", goreli)
-                os.makedirs(os.path.dirname(hedef_dosya), exist_ok=True)
-                with open(kaynak_dosya, encoding="utf-8", errors="replace") as f, \
-                        open(hedef_dosya, "w", encoding="utf-8") as g:
-                    for satir in f:
-                        p = satir.split()
-                        if not p:
-                            continue
-                        try:
-                            sinif_adi = veri_adlari[int(float(p[0]))]
-                        except (ValueError, KeyError):
-                            continue
-                        if sinif_adi in ad_to_model:
-                            g.write(" ".join([str(ad_to_model[sinif_adi])] + p[1:]) + "\n")
+                satirlar = []
+                for satir in etiket.oku(kaynak_dosya):
+                    sinif_adi = None if satir.hata else veri_adlari.get(satir.sinif)
+                    if sinif_adi in ad_to_model:
+                        satirlar.append(etiket.sinif_degistir(
+                            satir, ad_to_model[sinif_adi]))
+                etiket.yaz(hedef_dosya, satirlar)
         yeni_bolumler.append(f"{k}/images")
 
-    import yaml
-    yeni = {"path": os.path.abspath(hedef), "train": yeni_bolumler, "val": yeni_bolumler,
-            bolum: yeni_bolumler,
-            "names": {int(i): str(a) for i, a in model_adlari.items()}}
-    yeni_yaml = os.path.join(hedef, "data.yaml")
-    with open(yeni_yaml, "w", encoding="utf-8") as f:
-        yaml.safe_dump(yeni, f, allow_unicode=True, sort_keys=False)
+    yeni_yaml = veri_yaml.yaz(
+        os.path.join(hedef, "data.yaml"), model_adlari,
+        train=yeni_bolumler, val=yeni_bolumler,
+        test=yeni_bolumler if bolum == "test" else None)
     return yeni_yaml, disarida
 
 

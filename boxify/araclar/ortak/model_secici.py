@@ -14,10 +14,11 @@ için listede olmayan bir ad ya da doğrudan bir dosya yolu da verilebiliyor.
 import os
 import re
 
-from PyQt5.QtWidgets import QWidget, QHBoxLayout, QComboBox, QLabel
+from PyQt5.QtWidgets import QWidget, QHBoxLayout, QComboBox
 from PyQt5.QtCore import Qt, pyqtSignal
 
-from ..dil import tr
+from ...adaptorler.cikarim import indirilebilir_agirliklar
+from ...dil import tr
 
 
 # Tespit dışı görevler. Listede kalırlar ama ne oldukları yazılır — Boxify'ın
@@ -65,12 +66,7 @@ def model_listesi() -> list:
     olamaz. ultralytics kurulu değilse gömülü kopya kullanılır — kısa bir
     yedek liste, kurulumu eksik bir makinede kısıtın kendisini geri getiriyordu.
     """
-    try:
-        from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
-        adlar = [a for a in GITHUB_ASSETS_NAMES
-                 if a.endswith(".pt") and "sam" not in a.lower()]
-    except Exception:
-        adlar = []
+    adlar = [a for a in indirilebilir_agirliklar() if "sam" not in a.lower()]
     return sorted(adlar) if adlar else list(GOMULU_MODELLER)
 
 
@@ -126,6 +122,9 @@ class ModelSecici(QWidget):
         kok.setSpacing(6)
 
         self.aile_combo = QComboBox()
+        # Liste uzun ad içeriyor; kutu en uzununa göre genişleyip paneli taşırmasın
+        self.aile_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.aile_combo.setMinimumContentsLength(6)
         for aile, adlar in self._gruplar.items():
             aciklama = AILE_ACIKLAMA.get(aile, "")
             etiket = f"{aile}  ({len(adlar)})"
@@ -138,6 +137,9 @@ class ModelSecici(QWidget):
         kok.addWidget(self.aile_combo, 2)
 
         self.surum_combo = QComboBox()
+        # Liste uzun ad içeriyor; kutu en uzununa göre genişleyip paneli taşırmasın
+        self.surum_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.surum_combo.setMinimumContentsLength(6)
         self.surum_combo.setEditable(True)
         self.surum_combo.setInsertPolicy(QComboBox.NoInsert)
         self.surum_combo.setMaxVisibleItems(24)

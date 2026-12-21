@@ -6,15 +6,14 @@ yok — ROI bir kez çizilip bırakılan bir şey; düzenleme kipi eklemek, yıl
 birkaç kez kullanılacak bir iş için öğrenilecek yeni kurallar demek.
 """
 
-import os
 
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
                              QLabel, QWidget, QSizePolicy, QMessageBox)
 from PyQt5.QtCore import Qt, QPoint, QRect
 from PyQt5.QtGui import QPainter, QPen, QColor, QPixmap, QPolygon, QFont
 
-from . import roi as roi_modulu
-from ..tema import renk
+from ...cekirdek import roi as roi_modulu
+from ...tema import renk
 
 
 class RoiTuvali(QWidget):
