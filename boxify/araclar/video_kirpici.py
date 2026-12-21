@@ -396,7 +396,7 @@ class MainWindow(QMainWindow):
                                  ("|▶", "frame+", "1 kare ileri (.)"),
                                  ("+1sn ⏭", 1000, "1 saniye ileri (→)")):
             b = QPushButton(text)
-            b.setFixedWidth(70)
+            b.setMinimumWidth(70)
             b.setToolTip(tip)
             if delta == "frame-":
                 b.clicked.connect(lambda: self._nudge(-self._frame_ms()))
