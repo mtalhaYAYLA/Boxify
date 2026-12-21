@@ -892,7 +892,7 @@ SOZLUK = {
     "Dosya > Video Aç ile başlayın": "Start with File > Open Video",
     "Kare Çıkarma Ayarları": "Frame Extraction Settings",
     "Belirli bir aralık kullan": "Use a specific range",
-    "📷  Kareleri Çıkar ve Kaydet": "📷  Extract and Save Frames",
+    "Kareleri Çıkar": "Extract Frames",
     "Son Çıkarma": "Last Extraction",
     "Hazır ağırlık (aile, sürüm)": "Ready-made weights (family, version)",
     "   (istemsiz — yazdığın metni yok sayar)": "   (no prompt — ignores your text)",

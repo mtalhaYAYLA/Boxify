@@ -405,7 +405,7 @@ class MainWindow(QMainWindow):
         gv.addWidget(self.progress_bar)
 
         # Çıkar butonu
-        self.extract_btn = QPushButton("📷  Kareleri Çıkar ve Kaydet")
+        self.extract_btn = QPushButton("Kareleri Çıkar")
         self.extract_btn.setStyleSheet(
             "background:#2e6da4; color:#f5f8fb; font-weight:bold; padding:8px;")
         self.extract_btn.clicked.connect(self._do_extract)
