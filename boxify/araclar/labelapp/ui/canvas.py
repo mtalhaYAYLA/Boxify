@@ -2,6 +2,7 @@ from PyQt5.QtWidgets import QWidget, QSizePolicy, QMenu, QAction
 from PyQt5.QtCore import Qt, QRect, QPoint, QEvent, pyqtSignal
 from PyQt5.QtGui import QPainter, QPixmap, QColor, QPen, QFont
 
+from ....dil import tr
 from ..core.dataset import DEFAULT_COLORS
 from ....tema import renk
 
@@ -330,7 +331,7 @@ class Canvas(QWidget):
             p.setPen(QColor(renk("#6b7686")))
             p.setFont(QFont("Arial", 14))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Klasör aç ve resim seç\n(Dosya > Klasör Aç)")
+                       tr("Klasör aç ve resim seç\n(Dosya > Klasör Aç)"))
             return
 
         sw = int(self.pixmap.width() * self._scale)

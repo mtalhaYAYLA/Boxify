@@ -104,6 +104,10 @@ ARKA_KOYU = PANEL_KOYU
 MAVI_ACIK = MAVI_PARLAK
 MAVI_KOYU = MAVI_BASILI
 
+# Ok görselleri. Liste ve sayı kutusuna stil verilince Qt kendi okunu çizmeyi
+# bırakır; görsel verilmezse liste, düz yazı alanı gibi görünür.
+_IKON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ikonlar").replace(os.sep, "/")
+
 STYLE = f"""
 /* ── Genel ─────────────────────────────────────────────────────────────── */
 QWidget {{
@@ -112,6 +116,8 @@ QWidget {{
     font-family: "Segoe UI", "Inter", "Roboto", "Ubuntu", sans-serif;
     font-size: 13px;
 }}
+/* Yazılar üstünde durdukları panelin rengini alsın, gri şerit olmasın */
+QLabel, QCheckBox, QRadioButton {{ background-color: transparent; }}
 QToolTip {{
     background-color: {METIN_ORTA};
     color: #f2f4f7;
@@ -127,7 +133,7 @@ QPushButton {{
     color: {METIN_ORTA};
     border: 1px solid {KENARLIK_K};
     border-radius: 10px;
-    padding: 6px 14px;
+    padding: 6px 10px;
 }}
 QPushButton:hover {{
     background-color: #e4e8ee;
@@ -152,7 +158,26 @@ QPushButton:default {{
 QPushButton:default:hover   {{ background-color: {MAVI_PARLAK}; border-color: {MAVI_PARLAK}; }}
 QPushButton:default:pressed {{ background-color: {MAVI_BASILI}; border-color: {MAVI_BASILI}; }}
 QCheckBox, QRadioButton {{ spacing: 6px; }}
-QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; }}
+QCheckBox::indicator, QListView::indicator, QTreeView::indicator,
+QTableView::indicator, QMenu::indicator {{
+    width: 14px; height: 14px; border: 1px solid #8794a3; border-radius: 4px;
+    background-color: {GIRDI};
+}}
+QRadioButton::indicator {{
+    width: 14px; height: 14px; border: 1px solid #8794a3; border-radius: 8px;
+    background-color: {GIRDI};
+}}
+QRadioButton::indicator:checked {{
+    width: 6px; height: 6px; border: 5px solid {MAVI};
+}}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {MAVI}; }}
+QCheckBox::indicator:checked, QListView::indicator:checked, QTreeView::indicator:checked,
+QTableView::indicator:checked, QMenu::indicator:checked {{
+    border-color: {MAVI}; background-color: {MAVI}; image: url("{_IKON}/tik.png");
+}}
+QCheckBox::indicator:disabled {{ border-color: {KENARLIK}; background-color: {PANEL}; }}
+QCheckBox::indicator:checked:disabled {{ border-color: #9aa5b1; background-color: #9aa5b1; }}
+QCheckBox:disabled, QRadioButton:disabled {{ color: #9aa5b1; }}
 QCheckBox:hover, QRadioButton:hover {{ color: {MAVI}; }}
 
 /* ── Girdi alanları ────────────────────────────────────────────────────── */
@@ -171,7 +196,25 @@ QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border: 1px solid {MAVI};
 }}
+QComboBox {{ padding-right: 2px; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox::down-arrow {{ image: url("{_IKON}/asagi.png"); width: 12px; height: 12px; }}
+QComboBox QLineEdit {{ border: none; padding: 0; background: transparent; }}
+QSpinBox, QDoubleSpinBox {{ padding: 5px 16px 5px 7px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border; subcontrol-position: top right;
+    width: 17px; border: none; background: transparent; margin-top: 2px;
+}}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 17px; border: none; background: transparent; margin-bottom: 2px;
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url("{_IKON}/yukari.png"); width: 9px; height: 9px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url("{_IKON}/asagi.png"); width: 9px; height: 9px;
+}}
 QComboBox QAbstractItemView {{
     background-color: {GIRDI};
     border: 1px solid {KENARLIK};
@@ -248,7 +291,6 @@ QTabBar::tab:selected {{
     border: 1px solid {KENARLIK};
     border-bottom: none;
     border-top: 2px solid {MAVI};
-    font-weight: bold;
 }}
 
 /* ── İlerleme / kaydırma / ayraç / slider ──────────────────────────────── */
@@ -273,7 +315,7 @@ QSplitter::handle {{ background: {KENARLIK}; }}
 QSlider::groove:horizontal {{ height: 5px; background: {KENARLIK}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {MAVI_PARLAK}; border-radius: 2px; }}
 QSlider::handle:horizontal {{
-    width: 16px; margin: -6px 0; border-radius: 12px;
+    width: 12px; margin: -6px 0; border-radius: 8px;
     background: {MAVI};
     border: 2px solid {GIRDI};
 }}
@@ -299,6 +341,7 @@ QStatusBar {{
     border-top: 1px solid {KENARLIK};
 }}
 QDialog {{ background-color: {ARKA}; }}
+QSizeGrip {{ background: transparent; }}
 
 /* ── Boxify kabuğu: kenar çubuğu ───────────────────────────────────────── */
 #KenarCubuk {{
@@ -467,7 +510,10 @@ def koyulastir(stil_metni: str) -> str:
     return _re.sub(r"#[0-9a-fA-F]{6}\b", _degistir, stil_metni)
 
 
-STYLE_KOYU = koyulastir(STYLE)
+# Düğme zeminindeki mor, koyu zeminde yazı olunca seçilmiyor; açığı kullanılır
+STYLE_KOYU = koyulastir(STYLE) + """
+QGroupBox::title, QTabBar::tab:selected, #KartOzet { color: #a78bfa; }
+"""
 
 
 def stil() -> str:

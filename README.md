@@ -9,6 +9,22 @@ akış geçerlidir. Etiket biçimi YOLO txt'dir ve araçlar Ultralytics YOLO mod
 
 ![Boxify ana sayfa](gorseller/anasayfa.png)
 
+## Öne çıkanlar
+
+- 🎯 **Bir kez çiz, onlarca kareye taşı.** SAM 2 (istersen SAM 3) nesnenin kendisini hatırlar: dönse, elle
+  kapansa, kaybolup geri gelse de izler. Emin olmadığı kareleri işaretler, tek tıkla geri alınır.
+- 🧠 **Eğitim boşa gitmez.** Bozuk etiketi, eksik sınıfı ve train/val sızıntısını saatler sonra değil,
+  başlamadan önce söyler. Tespit, segmentasyon ve sınıflandırma; YOLO11, YOLO12, YOLO26, RT-DETR…
+- 🔁 **Baştan sona tek uygulama.** Video → kare → etiket → denetim → eğitim → hata analizi → export.
+  Bir aracın çıktısı tek düğmeyle ötekine geçer.
+- 🏷️ **Modelin yokken bile etiketler.** Aradığın nesneyi yaz ("forklift, baret"); YOLO-World / YOLOE bulur.
+- 📊 **Patrona gösterilecek kıyas.** İstediğin kadar modeli aynı veride ölçer, tek dosyalık rapor üretir ve
+  MLflow'a yazar.
+- 🔍 **Modelin nerede yanıldığını gösterir** ve sıradaki en öğretici kareleri seçer.
+- 📷 **Canlı kamera:** USB, RTSP ve Hikrobot endüstriyel kameralar.
+- 🔒 **Verin bilgisayarında kalır.** Görseller buluta gitmez, kullanım istatistiği gönderilmez.
+- 🖥️ Türkçe / İngilizce, açık / koyu tema; Linux, macOS ve Windows.
+
 ---
 
 ## Kurulum ve çalıştırma
@@ -208,6 +224,10 @@ git checkout main        # güncele dön
   val'de hiç örneği olmayan sınıf ve sızıntı baştan söyleniyor. Hazır ayarlar (hızlı / dengeli / en iyi),
   yön önemliyse aynalamayı kapatma, sınıf bazında sonuç ve varsa test bölümü skoru eklendi. Bellek
   yetmemesi gibi hatalar ne yapılacağıyla birlikte anlatılıyor.
+- **⇥ SAM 3 desteği** — Kutuları Taşı'da SAM 2'nin yanında üçüncü seçenek; ağırlığı kendin indirip
+  seçiyorsun.
+- **Arayüz.** Açılır listelerde ok görünmüyor, model listesi boş sanılıyordu; düzeltildi, metne tıklamak da
+  listeyi açıyor. Kesik düğme yazıları, sayı kutusu okları ve İngilizcede çevrilmemiş metinler tamamlandı.
 - **Sınıflandırma eğitimi.** Sınıf klasörlerini seç; bölünmemişse Boxify benzer kareleri ayırmadan böler.
 - **Araçlar birbirine bağlandı.** Veri Denetçi → Eğitim → Hata Analizi / Doğruluk Kıyası / Export, dosya
   aramadan tek düğmeyle.
@@ -462,11 +482,17 @@ ve uygulama içinden eğitim başlatma da burada.
 karelerinden geldiği için 40 karelik bir klipte aynı nesneyi 40 kez çizmek gerekiyordu; bir kez
 çizip taşımak, sonra sapanları düzeltmek çok daha hızlı.
 
-İki yöntem var; pencere açılınca seçilir:
+Üç yöntem var; pencere açılınca seçilir:
 
 - **Akıllı takip (SAM 2)** — varsayılan. Nesnenin kendisini hatırlar; dönse, elle kapansa ya da
   kaybolup geri gelse de izler. Model (162 MB) ilk kullanımda bir kez iner. Ekran kartı önerilir.
+- **En güçlü takip (SAM 3)** — isteğe bağlı. Ultralytics'e göre takibi SAM 2'den belirgin biçimde güçlü.
+  Meta ağırlığı kendiliğinden indirmeye izin vermiyor: [SAM 3 sayfasından](https://huggingface.co/facebook/sam3)
+  erişim iste, `sam3.pt` dosyasını indir, pencerede **Dosyayı Seç…** ile göster. Bir kez seçmek yeter;
+  yanlış dosya baştan reddedilir. Aşağıdaki ölçüm SAM 3'ü içermiyor.
 - **Hızlı takip (optik akış)** — model gerektirmez. Az hareketli nesnede birkaç kare için uygun.
+
+![Takip yöntemi seçimi](gorseller/tasima.png)
 
 Yedi gerçek paketleme videosunda, videonun 15 saniyesinden saniyede 4 kare alınarak ölçüldü.
 Referans, elle çizilmiş etiket değil, o iş için eğitilmiş YOLO modelinin güvenli tespitleri:

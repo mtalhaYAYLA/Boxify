@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
 from PyQt5.QtCore import Qt, QPoint, QRect
 from PyQt5.QtGui import QPainter, QPen, QColor, QPixmap, QPolygon, QFont
 
+from ...dil import tr
 from ...cekirdek import roi as roi_modulu
 from ...tema import renk
 
@@ -127,7 +128,7 @@ class RoiTuvali(QWidget):
             p.setPen(QColor(renk("#6b7686")))
             p.setFont(QFont("Arial", 13))
             p.drawText(self.rect(), Qt.AlignCenter,
-                       "Örnek kare yok — önce bir görsel klasörü seç")
+                       tr("Örnek kare yok — önce bir görsel klasörü seç"))
             return
 
         h = self._hedef()

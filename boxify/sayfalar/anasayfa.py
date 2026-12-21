@@ -105,8 +105,7 @@ class AnaSayfa(QScrollArea):
         alt.setWordWrap(True)
         yazi.addWidget(baslik)
         yazi.addWidget(alt)
-        serit.addLayout(yazi)
-        serit.addStretch()
+        serit.addLayout(yazi, 1)
         kok.addLayout(serit)
 
         # ── Araç kartları ────────────────────────────────────────────────

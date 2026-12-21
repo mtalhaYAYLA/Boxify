@@ -8,6 +8,7 @@ kütüphanenin lisansı daha sıkıdır ve ticari kullanımda belirleyici olan o
 | Boxify kodu | MIT | Serbestçe kullanılır, değiştirilir, dağıtılır |
 | `ultralytics` (YOLO, eğitim, export) | AGPL-3.0 | Dağıtılan ya da ağ üzerinden hizmet olarak sunulan yazılımın kaynak kodunu da açmayı gerektirir. Ultralytics, eğittiğin modelleri de bu kapsamda sayıyor |
 | `PyQt5` (arayüz) | GPL v3 | Uygulamayı kapalı kaynak dağıtmaya izin vermez |
+| SAM 3 ağırlığı (isteğe bağlı) | Meta'nın SAM License'ı | Boxify ile gelmez. Kullanmadan önce indirme sayfasındaki koşulları oku |
 | SAM 2 ağırlıkları, OpenCV, MLflow | Apache-2.0 | Ek yük getirmez |
 
 ## Hangi durumda ne gerekir

@@ -17,6 +17,7 @@ import re
 from PyQt5.QtWidgets import QWidget, QHBoxLayout, QComboBox
 from PyQt5.QtCore import Qt, pyqtSignal
 
+from .liste import liste_hazirla
 from ...adaptorler.cikarim import indirilebilir_agirliklar
 from ...dil import tr
 
@@ -124,22 +125,23 @@ class ModelSecici(QWidget):
         self.aile_combo = QComboBox()
         # Liste uzun ad içeriyor; kutu en uzununa göre genişleyip paneli taşırmasın
         self.aile_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.aile_combo.setMinimumContentsLength(6)
+        self.aile_combo.setMinimumContentsLength(8)
         for aile, adlar in self._gruplar.items():
             aciklama = AILE_ACIKLAMA.get(aile, "")
-            etiket = f"{aile}  ({len(adlar)})"
+            etiket = f"{aile}  ({len(adlar)} model)"
             self.aile_combo.addItem(etiket, aile)
             if aciklama:
                 self.aile_combo.setItemData(
                     self.aile_combo.count() - 1, tr(aciklama), Qt.ToolTipRole)
         self.aile_combo.setMaxVisibleItems(16)
+        liste_hazirla(self.aile_combo)
         self.aile_combo.currentIndexChanged.connect(self._aile_degisti)
-        kok.addWidget(self.aile_combo, 2)
+        kok.addWidget(self.aile_combo, 4)
 
         self.surum_combo = QComboBox()
         # Liste uzun ad içeriyor; kutu en uzununa göre genişleyip paneli taşırmasın
         self.surum_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.surum_combo.setMinimumContentsLength(6)
+        self.surum_combo.setMinimumContentsLength(8)
         self.surum_combo.setEditable(True)
         self.surum_combo.setInsertPolicy(QComboBox.NoInsert)
         self.surum_combo.setMaxVisibleItems(24)
@@ -149,7 +151,7 @@ class ModelSecici(QWidget):
             tamamlayici.setFilterMode(Qt.MatchContains)
         self.surum_combo.currentTextChanged.connect(
             lambda _t: self.degisti.emit(self.model_adi()))
-        kok.addWidget(self.surum_combo, 3)
+        kok.addWidget(self.surum_combo, 5)
 
         self.set_model(varsayilan)
 
@@ -200,6 +202,7 @@ class ModelSecici(QWidget):
         for ad in self._gruplar.get(aile, []):
             gorev = model_gorevi(ad)
             self.surum_combo.addItem(f"{ad}   ({tr(gorev)})" if gorev else ad, ad)
+        liste_hazirla(self.surum_combo)
         self.surum_combo.blockSignals(False)
 
 
