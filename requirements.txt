@@ -1,14 +1,16 @@
-# Boxify 4 bağımlılıkları
-PyQt5>=5.15
+# Boxify bağımlılıkları. Üst sınırlar bilerek: yeni ana sürümler uyumsuz
+# değişiklik getirebilir; yükseltmeden önce testler/calistir.sh koşulmalı.
+PyQt5>=5.15,<6
 numpy
 opencv-python
-ultralytics>=8.4          # oto-label, hata-analizi, model-karşılaştır, export, labelapp eğitimi
+ultralytics>=8.4,<9        # oto-label, hata-analizi, model-karşılaştır, export, labelapp eğitimi
 PyYAML                    # labelapp veri kümesi ve data.yaml okuma/yazma
 # İsteğe bağlı:
 #   tensorrt              # .engine üretimi (NVIDIA GPU gerekir)
 #   openvino              # OpenVINO IR üretimi
 #   Pillow                # sadece kur.sh (Linux menü ikonu) için
-#   mlflow                # Eğitim'deki "MLflow'a da kaydet" kutusu için.
+#   mlflow                # "MLflow'a da kaydet" kutuları ve Doğruluk Kıyası'nın
+#                         # "MLflow'da Aç" düğmesi için.
 #                         # Kurulu değilse kutu kapalı görünür, başka hiçbir şey
 #                         # etkilenmez — Geçmiş sekmesi results.csv'den beslenir.
 #

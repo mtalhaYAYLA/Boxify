@@ -23,52 +23,18 @@ import shutil
 import sys
 
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
     QLabel, QFileDialog, QGroupBox, QMessageBox, QLineEdit, QComboBox,
     QProgressBar, QCheckBox, QTextEdit, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QSplitter
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
 
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
+from ..cekirdek import etiket, veri_yaml
+from ..cekirdek.dosya import (AdUretici, etiket_bul, etiket_klasoru_tahmin,
+                              gorselleri_listele, govde, ic_ice_mi)
 
 ATLA = "(atla — bu sınıfı alma)"
-
-
-# ─────────────────────────────────────────────── yardımcılar
-
-def gorselleri_bul(kok: str) -> list:
-    bulunan = []
-    for dizin, _alt, dosyalar in os.walk(kok):
-        for ad in dosyalar:
-            if ad.lower().endswith(IMG_EXTS):
-                bulunan.append(os.path.join(dizin, ad))
-    return sorted(bulunan)
-
-
-def etiket_yolu(img: str, img_kok: str, lbl_kok: str) -> str:
-    """Görselin karşılığı olan .txt yolu (klasör yapısı korunarak)."""
-    bagil = os.path.relpath(img, img_kok)
-    return os.path.join(lbl_kok, os.path.splitext(bagil)[0] + ".txt")
-
-
-def sinif_adlari_oku(*klasorler) -> dict:
-    """data.yaml ya da classes.txt içinden {id: ad}."""
-    from .veri_denetci import load_class_names
-    return load_class_names(*klasorler)
-
-
-def etiket_klasoru_tahmin(img_dir: str) -> str:
-    """'…/images' → '…/labels'; bulunamazsa görselin yanındaki klasör."""
-    p = img_dir.rstrip(os.sep)
-    if os.path.basename(p).lower() == "images":
-        aday = os.path.join(os.path.dirname(p), "labels")
-        if os.path.isdir(aday):
-            return aday
-    for aday in (os.path.join(p, "labels"), p):
-        if os.path.isdir(aday):
-            return aday
-    return p
 
 
 # ─────────────────────────────────────────────── işçi
@@ -103,6 +69,8 @@ class BirlestirIscisi(QThread):
                  "bos_atlanan": 0, "etiketsiz": 0, "hata": 0}
         sinif_sayim = {ad: 0 for ad in hedef_adlar}
         kaynak_ozet = []
+        mevcut = {govde(f).lower() for d in (img_out, lbl_out) for f in os.listdir(d)}
+        adlar = AdUretici(lambda ad: ad.lower() in mevcut)
 
         for k in cfg["kaynaklar"]:
             if self._iptal:
@@ -119,28 +87,24 @@ class BirlestirIscisi(QThread):
                 if yapilan % 20 == 0:
                     self.progress.emit(yapilan, toplam)
 
-                lbl = etiket_yolu(img, k["img_dir"], k["lbl_dir"])
+                lbl = etiket_bul(img, k["img_dir"], k["lbl_dir"])
                 satirlar = []
-                if os.path.exists(lbl):
+                if lbl:
                     try:
-                        with open(lbl, "r", encoding="utf-8") as f:
-                            ham = [ln.strip() for ln in f if ln.strip()]
+                        ham = etiket.oku(lbl)
                     except OSError as e:
                         self.log.emit(f"HATA — {os.path.basename(lbl)}: {e}")
                         sayac["hata"] += 1
                         continue
-                    for ln in ham:
-                        parca = ln.split()
-                        try:
-                            eski = int(float(parca[0]))
-                        except (ValueError, IndexError):
+                    for satir in ham:
+                        if satir.hata:
                             sayac["hata"] += 1
                             continue
-                        yeni = esleme.get(eski)
+                        yeni = esleme.get(satir.sinif)
                         if yeni is None:
                             k_atlanan += 1
                             continue
-                        satirlar.append(" ".join([str(yeni)] + parca[1:]))
+                        satirlar.append(etiket.sinif_degistir(satir, yeni))
                         sinif_sayim[hedef_adlar[yeni]] += 1
                         k_kutu += 1
                 else:
@@ -150,14 +114,8 @@ class BirlestirIscisi(QThread):
                     k_bos += 1
                     continue
 
-                yeni_ad = f"{ad_on}_{os.path.basename(img)}" if ad_on else os.path.basename(img)
-                hedef_img = os.path.join(img_out, yeni_ad)
-                # aynı ad iki kez gelirse üzerine yazma; sıra numarası ekle
-                sayi = 1
-                kok, uzanti = os.path.splitext(hedef_img)
-                while os.path.exists(hedef_img):
-                    hedef_img = f"{kok}__{sayi}{uzanti}"
-                    sayi += 1
+                ad = adlar.al(f"{ad_on}_{govde(img)}" if ad_on else govde(img))
+                hedef_img = os.path.join(img_out, ad + os.path.splitext(img)[1])
                 try:
                     if kopyala:
                         shutil.copy2(img, hedef_img)
@@ -168,11 +126,9 @@ class BirlestirIscisi(QThread):
                     sayac["hata"] += 1
                     continue
 
-                hedef_lbl = os.path.join(
-                    lbl_out, os.path.splitext(os.path.basename(hedef_img))[0] + ".txt")
+                hedef_lbl = os.path.join(lbl_out, ad + ".txt")
                 try:
-                    with open(hedef_lbl, "w", encoding="utf-8") as f:
-                        f.write("\n".join(satirlar) + ("\n" if satirlar else ""))
+                    etiket.yaz(hedef_lbl, satirlar)
                 except OSError as e:
                     self.log.emit(f"HATA — {os.path.basename(hedef_lbl)}: {e}")
                     sayac["hata"] += 1
@@ -193,16 +149,7 @@ class BirlestirIscisi(QThread):
         # data.yaml + classes.txt
         yaml_yolu = os.path.join(out, "data.yaml")
         try:
-            with open(yaml_yolu, "w", encoding="utf-8") as f:
-                f.write(f"path: {os.path.abspath(out)}\n")
-                f.write("train: images\n")
-                f.write("val: images\n")
-                f.write(f"nc: {len(hedef_adlar)}\n")
-                f.write("names:\n")
-                for i, ad in enumerate(hedef_adlar):
-                    f.write(f"  {i}: {ad}\n")
-            with open(os.path.join(out, "classes.txt"), "w", encoding="utf-8") as f:
-                f.write("\n".join(hedef_adlar) + "\n")
+            veri_yaml.yaz(yaml_yolu, hedef_adlar, sinif_dosyasi=True)
         except OSError as e:
             self.log.emit(f"HATA — data.yaml yazılamadı: {e}")
 
@@ -363,11 +310,11 @@ class BirlestirDialog(QDialog):
         if not d:
             return
         lbl = etiket_klasoru_tahmin(d)
-        gorseller = gorselleri_bul(d)
+        gorseller = gorselleri_listele(d)
         if not gorseller:
             QMessageBox.warning(self, "Boş klasör", "Bu klasörde görsel bulunamadı.")
             return
-        names = sinif_adlari_oku(lbl, d)
+        names = veri_yaml.siniflari_bul(lbl, d)
         ad = os.path.basename(d.rstrip(os.sep)) or f"set{len(self._kaynaklar) + 1}"
         if ad.lower() == "images":
             ad = os.path.basename(os.path.dirname(d.rstrip(os.sep))) or ad
@@ -417,7 +364,7 @@ class BirlestirDialog(QDialog):
             return k["_cikarilan"]
         gorulen = set()
         for img in k["gorseller"][:400]:      # örnekle: hepsini okumaya gerek yok
-            lbl = etiket_yolu(img, k["img_dir"], k["lbl_dir"])
+            lbl = etiket_bul(img, k["img_dir"], k["lbl_dir"])
             if not os.path.exists(lbl):
                 continue
             try:
@@ -506,9 +453,7 @@ class BirlestirDialog(QDialog):
             QMessageBox.warning(self, "Klasör yok", "Çıktı klasörünü seç.")
             return
         for k in self._kaynaklar:
-            # Eşitlik de sayılır: çıktı kaynağın tam kendisiyse veri iç içe geçer
-            a, b = os.path.abspath(out), os.path.abspath(k["img_dir"])
-            if a == b or a.startswith(b + os.sep):
+            if ic_ice_mi(out, k["img_dir"]):
                 QMessageBox.warning(
                     self, "Geçersiz klasör",
                     f"Çıktı klasörü '{k['ad']}' kaynağının kendisi ya da "
@@ -610,7 +555,6 @@ class BirlestirDialog(QDialog):
 
 
 def main():
-    from ..tema import STYLE
     app = QApplication(sys.argv)
     # Tek başına çalıştırıldığında tema ayarını kabuk yüklemez; buradan okunur
     from .. import tema as _tema

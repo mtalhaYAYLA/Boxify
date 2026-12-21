@@ -35,8 +35,8 @@ GENEL_IPUCLARI = [
     "çalışmaya devam eder; uzun bir işlem sürerken başka araca geçebilirsin.",
     "Hiçbir araç dosya silmez — temizlik daima karantina klasörüne taşımadır, "
     "yanlışlıkla veri kaybetmezsin.",
-    "Eğitim adımı uygulamanın dışındadır: Veri Denetçi'nin ürettiği data.yaml "
-    "ile 'yolo train data=.../data.yaml model=yolo11n.pt' komutu yeterlidir.",
+    "Eğitim aracı koşudan önce veriyi denetler: olmayan sınıf numarası, eksik etiket ve "
+    "train/val sızıntısı saatler sonra değil, başlarken söylenir.",
 ]
 
 

@@ -15,7 +15,6 @@ deneyimin bu araca taşınmış hâli.
 
 import os
 import subprocess
-import time
 
 ORNEK_ARALIGI_SN = 5.0      # sağlık örnekleme sıklığı
 

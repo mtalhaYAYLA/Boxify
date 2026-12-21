@@ -37,45 +37,22 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize
 from PyQt5.QtGui import QImage, QPixmap
 
-from ..tema import STYLE, MAVI  # ortak açık tema — bkz. boxify/tema.py
-from .mlflow_kayit import onay_kutusu, kaydet as mlflow_kaydet
-from . import roi as roi_modulu
-from .model_bilgi import SinifYukleyici, sinif_ozeti, cihaz_combo_doldur
+from ..tema import MAVI
+from .ortak.gorsel_qt import bgr_qimage
+from .ortak.mlflow_kutusu import onay_kutusu
+from .ortak.model_bilgi import SinifYukleyici, sinif_ozeti, cihaz_combo_doldur
+from ..adaptorler import gorsel, motor_ac
+from ..adaptorler.kaynak import VideoKaynagi
+from ..adaptorler.mlflow_kayit import kaydet as mlflow_kaydet
+from ..cekirdek import Kare
+from ..cekirdek import roi as roi_modulu
+from ..cekirdek.metin import metin_ms, ms_metin
 
 MAX_MODELS = 3
 HARFLER = ["A", "B", "C"]
 # Renk körlüğü dostu palet: mavi / kehribar (koyu metinle) / yumuşak mor
 RENKLER = [MAVI, "#d9a62e", "#8e6bbf"]
 BAR_METIN = ["#f5f8fb", "#2b3442", "#f5f8fb"]   # her renge göre okunaklı metin
-
-
-def ms_to_str(ms: int) -> str:
-    ms = max(0, int(ms))
-    m = ms // 60000
-    s = (ms % 60000) // 1000
-    rem = ms % 1000
-    return f"{m:02d}:{s:02d}.{rem:03d}"
-
-
-def str_to_ms(text: str) -> int:
-    """'13.5', '00:13.500', '1:02:03.250' → ms. Geçersizse -1."""
-    try:
-        text = text.strip().replace(',', '.')
-        if not text:
-            return -1
-        parts = text.split(':')
-        if len(parts) > 3:
-            return -1
-        total = float(parts[-1])
-        if total < 0:
-            return -1
-        if len(parts) >= 2:
-            total += int(parts[-2]) * 60
-        if len(parts) == 3:
-            total += int(parts[0]) * 3600
-        return int(round(total * 1000))
-    except Exception:
-        return -1
 
 
 def hex_to_bgr(h: str):
@@ -162,7 +139,6 @@ class CompareWorker(QThread):
         try:
             import cv2
             import numpy as np
-            from ultralytics import YOLO
         except Exception as e:
             self.failed.emit(f"opencv/ultralytics/numpy içe aktarılamadı:\n{e}")
             return
@@ -174,8 +150,13 @@ class CompareWorker(QThread):
                 return
             try:
                 self.log.emit(f"{slot['label']} yükleniyor: {slot['path']}")
-                m = YOLO(slot["path"])
-                names = {int(k): str(v) for k, v in m.names.items()}
+                m = motor_ac(slot["path"], conf=slot["conf"], iou=slot["iou"],
+                             imgsz=slot["imgsz"], cihaz=cfg["device"],
+                             en_fazla=slot["max_det"],
+                             sinif_suzgeci=slot.get("classes"),
+                             sinifsiz_nms=cfg["agnostic_nms"], half=cfg["half"])
+                m.yukle()
+                names = m.adlar
                 models.append({"model": m, "label": slot["label"],
                                "color": slot["color"], "names": names,
                                "classes": slot.get("classes"),
@@ -199,16 +180,15 @@ class CompareWorker(QThread):
                     m["classes"] = [c for c in m["classes"] if c in m["names"]] or None
         self.log.emit("Modeller hazır — video açılıyor…")
 
-        cap = cv2.VideoCapture(cfg["video_path"])
-        if not cap.isOpened():
-            cap.release()
-            self.failed.emit("Video açılamadı.")
+        kaynak = VideoKaynagi(cfg["video_path"])
+        try:
+            bilgi = kaynak.ac()
+        except Exception as e:
+            self.failed.emit(f"Video açılamadı.\n{e}")
             return
 
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-        if fps <= 0:
-            fps = 25.0
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        fps = bilgi.fps or 25.0
+        total_frames = bilgi.kare_sayisi or 0
 
         SONSUZ = 1 << 30
         start_frame = 0
@@ -224,15 +204,14 @@ class CompareWorker(QThread):
         stride = max(1, round(fps / cfg["sample_fps"])) if cfg["sample_fps"] > 0 else 1
         out_fps = max(1.0, fps / stride)
 
-        if start_frame:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        kaynak.aralik(start_frame, end_frame, stride)
 
         out_dir = cfg["out_dir"]
         try:
             os.makedirs(out_dir, exist_ok=True)
         except OSError as e:
             self.failed.emit(f"Çıktı klasörü oluşturulamadı:\n{e}")
-            cap.release()
+            kaynak.kapat()
             return
 
         combined_path = os.path.join(out_dir, "karsilastirma.mp4")
@@ -259,23 +238,13 @@ class CompareWorker(QThread):
             est_total = max(1, (end_frame - start_frame + stride - 1) // stride)
 
         processed = 0
-        idx = start_frame
         hata_bildirildi = set()
 
-        while idx < end_frame:
+        for kare in kaynak.kareler():
             if self._cancel:
                 self.log.emit("İptal edildi.")
                 break
-
-            if (idx - start_frame) % stride != 0:
-                if not cap.grab():
-                    break
-                idx += 1
-                continue
-
-            ok, frame = cap.read()
-            if not ok:
-                break
+            frame = kare.goruntu
 
             h0, w0 = frame.shape[:2]
             if h0 != panel_h and h0 > 0:
@@ -289,16 +258,7 @@ class CompareWorker(QThread):
                     break
                 t0 = time.time()
                 try:
-                    # half yalnızca işaretliyse gönderiliyor: ultralytics 8.4
-                    # bu argümanı her geçişinde "deprecated" uyarısı basıyor
-                    # ve kare başına iki satırla günlüğü boğuyor.
-                    ek = {"half": True} if cfg["half"] else {}
-                    res = m["model"].predict(
-                        source=frame, conf=m["conf"], iou=m["iou"],
-                        imgsz=m["imgsz"], device=cfg["device"],
-                        max_det=m["max_det"], classes=m["classes"],
-                        agnostic_nms=cfg["agnostic_nms"],
-                        verbose=False, **ek)[0]
+                    tespitler = m["model"].calistir(Kare(goruntu=frame, indeks=kare.indeks))
                 except Exception as e:
                     stats[m["label"]]["hata"] += 1
                     if m["label"] not in hata_bildirildi:
@@ -309,37 +269,27 @@ class CompareWorker(QThread):
                     continue
                 dt = time.time() - t0
 
-                boxes = res.boxes
-                n = 0 if boxes is None else len(boxes)
                 st = stats[m["label"]]
                 st["kare"] += 1
                 st["sure_toplam"] += dt
-                if n and roi_poligonlari:
-                    # Sayım ROI içiyle sınırlanıyor; komşu hattaki tespitler
-                    # modelleri kıyaslarken gürültü olur.
-                    xyxy_r = boxes.xyxy.cpu().numpy()
-                    Hk, Wk = res.orig_shape
-                    kalan = [k for k in range(n)
-                             if roi_modulu.kutu_gecerli(roi_poligonlari,
-                                                        xyxy_r[k].tolist(), Wk, Hk)]
-                    st["roi_elenen"] = st.get("roi_elenen", 0) + (n - len(kalan))
-                    n = len(kalan)
-                if n:
-                    st["tespit"] += n
-                    st["kare_tespitli"] += 1
-                    clss = boxes.cls.cpu().numpy().astype(int)
-                    confs = boxes.conf.cpu().numpy()
-                    if roi_poligonlari:
-                        clss = clss[kalan]
-                        confs = confs[kalan]
-                    for c, cf in zip(clss, confs):
-                        cname = m["names"].get(int(c), str(c))
-                        st["sinif"][cname] = st["sinif"].get(cname, 0) + 1
-                        st["conf_toplam"] += float(cf)
-                        st["conf_sayi"] += 1
+                if roi_poligonlari:
+                    # Komşu hattaki tespitler modelleri kıyaslarken gürültü olur
+                    h, w = frame.shape[:2]
+                    icerde = [t for t in tespitler if roi_modulu.kutu_gecerli(
+                        roi_poligonlari, (t.x1, t.y1, t.x2, t.y2), w, h)]
+                    st["roi_elenen"] = (st.get("roi_elenen", 0)
+                                        + len(tespitler) - len(icerde))
+                    tespitler = icerde
+                n = len(tespitler)
+                st["tespit"] += n
+                st["kare_tespitli"] += bool(n)
+                for t in tespitler:
+                    st["sinif"][t.sinif_adi] = st["sinif"].get(t.sinif_adi, 0) + 1
+                    st["conf_toplam"] += t.guven
+                    st["conf_sayi"] += 1
 
-                drawn_frames.append(res.plot(labels=cfg["draw_labels"],
-                                             conf=cfg["draw_conf"]))
+                drawn_frames.append(gorsel.kutulari_ciz(
+                    frame, tespitler, cfg["draw_labels"], cfg["draw_conf"]))
                 labels.append(m["label"]); colors.append(m["color"]); counts.append(n)
 
             if self._cancel:
@@ -382,16 +332,12 @@ class CompareWorker(QThread):
                     iw.write(dframe[:dh - (dh % 2), :dw - (dw % 2)])
 
             if cfg["show_preview"]:
-                rgb = mosaic[:, :, ::-1].copy()
-                hh, ww = rgb.shape[:2]
-                self.preview.emit(
-                    QImage(rgb.data, ww, hh, 3 * ww, QImage.Format_RGB888).copy())
+                self.preview.emit(bgr_qimage(mosaic))
 
             processed += 1
             self.progress.emit(processed, est_total)
-            idx += 1
 
-        cap.release()
+        kaynak.kapat()
         if writer is not None:
             writer.release()
         for w in indiv_writers.values():
@@ -1150,19 +1096,14 @@ class MainWindow(QMainWindow):
 
     def _probe_video(self, path: str):
         try:
-            import cv2
-            cap = cv2.VideoCapture(path)
-            if not cap.isOpened():
-                cap.release()
-                raise RuntimeError("açılamadı")
-            fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
-            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-            cap.release()
+            with VideoKaynagi(path) as v:
+                fps = v.bilgi.fps or 0.0
+                total = v.bilgi.kare_sayisi or 0
             dur_ms = int(total / fps * 1000) if fps and total else 0
             self.video_info_lbl.setText(
-                f"Süre / fps: {ms_to_str(dur_ms)} , {fps:.3g} fps"
+                f"Süre / fps: {ms_metin(dur_ms)} , {fps:.3g} fps"
                 if dur_ms else f"fps: {fps:.3g} (süre okunamadı)")
-            self.end_edit.setText(ms_to_str(dur_ms) if dur_ms else "00:10.000")
+            self.end_edit.setText(ms_metin(dur_ms) if dur_ms else "00:10.000")
             self._video_dur_ms = dur_ms
         except Exception as e:
             self.video_info_lbl.setText(f"Süre / fps: okunamadı ({e})")
@@ -1181,8 +1122,8 @@ class MainWindow(QMainWindow):
     def _update_estimate(self):
         dur_ms = self._video_dur_ms
         if self.range_chk.isChecked():
-            s = str_to_ms(self.start_edit.text())
-            e = str_to_ms(self.end_edit.text())
+            s = metin_ms(self.start_edit.text())
+            e = metin_ms(self.end_edit.text())
             span_ms = max(0, e - s) if s >= 0 and e >= 0 else 0
         else:
             span_ms = dur_ms
@@ -1279,14 +1220,14 @@ class MainWindow(QMainWindow):
         start_ms = end_ms = None
         range_text = "tüm video"
         if self.range_chk.isChecked():
-            s = str_to_ms(self.start_edit.text())
-            e = str_to_ms(self.end_edit.text())
+            s = metin_ms(self.start_edit.text())
+            e = metin_ms(self.end_edit.text())
             if s < 0 or e < 0 or e <= s:
                 QMessageBox.warning(self, "Aralık hatalı",
                                     "Başlangıç/bitiş zamanı geçersiz (format dd:ss.ms).")
                 return
             start_ms, end_ms = s, e
-            range_text = f"{ms_to_str(s)} → {ms_to_str(e)}"
+            range_text = f"{ms_metin(s)} → {ms_metin(e)}"
 
         ortak = {
             "conf": float(self.conf_spin.value()),

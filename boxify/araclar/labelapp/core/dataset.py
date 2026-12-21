@@ -1,26 +1,30 @@
+"""Labelapp'in açtığı klasör: görseller, sınıflar, eğitim için dışa aktarma."""
+
 import os
 import json
+import re
 import shutil
-import random
 import yaml
 from typing import List, Optional
-from PyQt5.QtGui import QColor
-from .annotation import ImageAnnotation, BBox
+from .annotation import ImageAnnotation
+from ....adaptorler import gorsel
+from ....cekirdek import etiket, veri_yaml
+from ....cekirdek.bolme import bolumlere_dagit, grup_anahtarlari
+from ....cekirdek.dosya import (AdUretici, bos_klasor, gorsel_mi, govde,
+                                on_ekli_govde)
 
-IMG_EXTS = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif', '.webp'}
-
+# (kırmızı, yeşil, mavi) — ekran rengi nesnesi arayüzün işi
 DEFAULT_COLORS = [
-    QColor(255, 80, 80), QColor(80, 200, 80), QColor(80, 120, 255),
-    QColor(255, 165, 0), QColor(180, 80, 255), QColor(0, 200, 200),
-    QColor(255, 60, 180), QColor(0, 180, 100), QColor(255, 220, 0),
-    QColor(100, 180, 255),
+    (255, 80, 80), (80, 200, 80), (80, 120, 255), (255, 165, 0),
+    (180, 80, 255), (0, 200, 200), (255, 60, 180), (0, 180, 100),
+    (255, 220, 0), (100, 180, 255),
 ]
 
 
 class LabelClass:
-    def __init__(self, name: str, color: QColor):
+    def __init__(self, name: str, color: tuple):
         self.name = name
-        self.color = color
+        self.color = tuple(color)
 
 
 class Dataset:
@@ -33,12 +37,13 @@ class Dataset:
     def load_folder(self, folder: str):
         self.folder = os.path.normpath(folder)
         self.images = []
+        self.label_classes = []       # önceki klasörün sınıfları buraya taşınmasın
         skip_dirs = {'labels', '__pycache__', '.git'}
         for root, dirs, files in os.walk(self.folder):
             # Alt klasör listesini filtrele (labels ve gizli klasörler atlanır)
             dirs[:] = sorted(d for d in dirs if d not in skip_dirs and not d.startswith('.'))
             for fname in sorted(files):
-                if os.path.splitext(fname)[1].lower() in IMG_EXTS:
+                if gorsel_mi(fname):
                     img_path = os.path.join(root, fname)
                     self.images.append(
                         ImageAnnotation(image_path=img_path, root_folder=self.folder)
@@ -51,12 +56,44 @@ class Dataset:
             return self.images[self.current_index]
         return None
 
-    def add_class(self, name: str, color: QColor):
+    def add_class(self, name: str, color: tuple):
         self.label_classes.append(LabelClass(name, color))
 
-    def remove_class(self, index: int):
-        if 0 <= index < len(self.label_classes):
-            self.label_classes.pop(index)
+    def class_usage(self, index: int) -> int:
+        """Bu sınıfla etiketlenmiş kutu sayısı (bütün dosyalarda)."""
+        return sum(s.sinif == index for img in self.images
+                   for s in etiket.oku(img._find_label_file()) if not s.hata)
+
+    def remove_class(self, index: int) -> int:
+        """Sınıfı ve kutularını sil, sonraki sınıfların numarasını bir azalt.
+
+        Etiket dosyasında ad değil sıra numarası yazar. Yalnızca listeden
+        silmek, sonraki bütün sınıfların kutularını bir komşu sınıfa geçirirdi.
+        → değişen dosya sayısı. Kaydedilmemiş değişiklik kalmamış olmalı.
+        """
+        if not 0 <= index < len(self.label_classes):
+            return 0
+        yazilan = []
+        try:
+            for img in self.images:
+                yol = img._find_label_file()
+                satirlar = etiket.oku(yol)
+                if any(not s.hata and s.sinif >= index for s in satirlar):
+                    etiket.yaz(yol, [
+                        s.ham if s.hata or s.sinif < index
+                        else etiket.sinif_degistir(s, s.sinif - 1)
+                        for s in satirlar if s.hata or s.sinif != index])
+                    yazilan.append((yol, satirlar))
+        except OSError:
+            # Yarısı eski yarısı yeni numaralı bir set, hiç silmemekten kötü
+            for yol, satirlar in yazilan:
+                etiket.yaz(yol, [s.ham for s in satirlar])
+            raise
+        for img in self.images:
+            if img.bboxes:
+                img.load()
+        self.label_classes.pop(index)
+        return len(yazilan)
 
     def rename_class(self, index: int, new_name: str):
         if 0 <= index < len(self.label_classes):
@@ -64,7 +101,7 @@ class Dataset:
 
     def recolor_class(self, index: int, color):
         if 0 <= index < len(self.label_classes):
-            self.label_classes[index].color = color
+            self.label_classes[index].color = tuple(color)
 
     def _classes_path(self) -> str:
         # Sınıf bilgisi labels/ klasörünün içine kaydedilir
@@ -76,7 +113,7 @@ class Dataset:
         path = self._classes_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         data = [
-            {'name': lc.name, 'color': [lc.color.red(), lc.color.green(), lc.color.blue()]}
+            {'name': lc.name, 'color': list(lc.color)}
             for lc in self.label_classes
         ]
         with open(path, 'w', encoding='utf-8') as f:
@@ -96,8 +133,14 @@ class Dataset:
             data = json.load(f)
         self.label_classes = []
         for item in data:
-            r, g, b = item['color']
-            self.label_classes.append(LabelClass(item['name'], QColor(r, g, b)))
+            self.label_classes.append(LabelClass(item['name'], item['color'][:3]))
+
+    def _siniflari_kur(self, adlar: dict) -> bool:
+        """{id: ad} → sınıf listesi. Arada boş kalan numara `class_N` olur."""
+        for i in range(max(adlar, default=-1) + 1):
+            self.label_classes.append(LabelClass(
+                adlar.get(i, f"class_{i}"), DEFAULT_COLORS[i % len(DEFAULT_COLORS)]))
+        return bool(adlar)
 
     def auto_detect_classes(self) -> bool:
         """
@@ -110,52 +153,8 @@ class Dataset:
         # Klasör + üstündeki üç seviye. İndirilen veri setlerinde görseller
         # <kök>/images/<bölüm>/ altındadır, sınıf dosyası ise kökte durur —
         # yalnızca bir üste bakmak onu ıskalıyordu.
-        search_dirs = [self.folder]
-        d = self.folder
-        for _ in range(3):
-            ust = os.path.dirname(os.path.normpath(d))
-            if not ust or ust == d:
-                break
-            search_dirs.append(ust)
-            d = ust
-
-        for d in search_dirs:
-            # data.yaml / data.yml
-            for fname in ('data.yaml', 'data.yml'):
-                p = os.path.join(d, fname)
-                if not os.path.exists(p):
-                    continue
-                try:
-                    with open(p, encoding='utf-8') as f:
-                        data = yaml.safe_load(f)
-                    names = data.get('names', [])
-                    if isinstance(names, dict):
-                        names = [names[k] for k in sorted(names)]
-                    if names:
-                        for i, n in enumerate(names):
-                            self.label_classes.append(
-                                LabelClass(str(n), DEFAULT_COLORS[i % len(DEFAULT_COLORS)])
-                            )
-                        return True
-                except Exception:
-                    pass
-
-            # classes.txt / obj.names
-            for fname in ('classes.txt', 'obj.names', '_darknet.labels'):
-                p = os.path.join(d, fname)
-                if not os.path.exists(p):
-                    continue
-                try:
-                    with open(p, encoding='utf-8') as f:
-                        names = [ln.strip() for ln in f if ln.strip()]
-                    if names:
-                        for i, n in enumerate(names):
-                            self.label_classes.append(
-                                LabelClass(n, DEFAULT_COLORS[i % len(DEFAULT_COLORS)])
-                            )
-                        return True
-                except Exception:
-                    pass
+        if self._siniflari_kur(veri_yaml.siniflari_bul(self.folder, ust_seviye=3)):
+            return True
 
         # Sınıf dosyası hiç yok: etiketlerdeki en büyük id'den türet. Bu yöntem
         # zaten vardı ama hiçbir yerden çağrılmıyordu; coco128 gibi yalnızca
@@ -170,26 +169,9 @@ class Dataset:
         """
         if self.label_classes:
             return True
-        max_cid = -1
-        for img in self.images:
-            lf = img._find_label_file()
-            if not lf:
-                continue
-            try:
-                with open(lf) as f:
-                    for line in f:
-                        parts = line.strip().split()
-                        if parts:
-                            max_cid = max(max_cid, int(parts[0]))
-            except Exception:
-                pass
-        if max_cid >= 0:
-            for i in range(max_cid + 1):
-                self.label_classes.append(
-                    LabelClass(f"class_{i}", DEFAULT_COLORS[i % len(DEFAULT_COLORS)])
-                )
-            return True
-        return False
+        siniflar = {s.sinif for img in self.images
+                    for s in etiket.oku(img._find_label_file()) if not s.hata}
+        return self._siniflari_kur({c: f"class_{c}" for c in siniflar})
 
     def find_existing_yaml(self) -> Optional[str]:
         """Klasörde (veya alt klasörlerde) kullanılabilir data.yaml varsa döner."""
@@ -209,7 +191,6 @@ class Dataset:
         Roboflow veri setlerinde ../train/images gibi kırık relative path'ler olabilir;
         bunları yaml'ın bulunduğu klasörden de dener, yoksa train yolunu fallback kullanır.
         """
-        import re
         yaml_dir = os.path.dirname(os.path.abspath(src_yaml))
 
         with open(src_yaml, encoding='utf-8') as f:
@@ -260,38 +241,37 @@ class Dataset:
         video karelerinden geldiği için komşu kareler birbirinin neredeyse
         aynısıdır; rastgele bölünürse aynı an hem train'e hem val'e girer ve
         val ölçümü gerçekte olduğundan iyi çıkar. Dağıtım Veri Denetçi ile
-        aynı koddan gelir (boxify/araclar/veri_bolme.py).
-        """
-        from PyQt5.QtGui import QImageReader
-        from ...veri_bolme import bolumlere_dagit, kopya_grup_anahtarlari
+        aynı koddan gelir (boxify/cekirdek/bolme.py).
 
+        `out_dir`de daha önce aktarılmış bir set varsa üstüne yazılmaz, içinde
+        yeni bir klasör açılır (bkz. dosya.bos_klasor).
+        """
+        out_dir = bos_klasor(out_dir)
         for split in ('train', 'val', 'test'):
             os.makedirs(os.path.join(out_dir, 'images', split), exist_ok=True)
-            os.makedirs(os.path.join(out_dir, 'labels', split), exist_ok=True)
 
         # Boyutları bilinmeyen resimleri disk'ten oku, label dosyasını yükle
         labeled = []
         for img in self.images:
+            if not img.is_labeled:
+                continue
             if img.img_width == 0:
-                r = QImageReader(img.image_path)
-                sz = r.size()
-                if sz.isValid():
-                    img.img_width = sz.width()
-                    img.img_height = sz.height()
-
+                img.img_width, img.img_height = gorsel.boyut(img.image_path)
             if img.img_width == 0:
                 continue  # resim okunamadı, atla
-
             # Bboxes belleğe yüklenmemişse disk'ten bul ve yükle
-            if not img.bboxes and img.is_labeled:
+            if not img.bboxes:
                 img.load()
-
-            if img.bboxes:  # gerçekten bbox var mı kontrol et
+            if img.satirlar(yalniz_kutu=True):
                 labeled.append(img)
 
         if grupla:
-            anahtarlar = kopya_grup_anahtarlari(
-                [a.image_path for a in labeled], hash_esik, ilerleme)
+            izler = []
+            for i, a in enumerate(labeled, 1):
+                izler.append(gorsel.parmak_izi(a.image_path))
+                if ilerleme is not None:
+                    ilerleme(i, len(labeled))
+            anahtarlar = grup_anahtarlari(izler, hash_esik)
         else:
             anahtarlar = [f"tek{i}" for i in range(len(labeled))]
 
@@ -299,26 +279,19 @@ class Dataset:
         splits = {ad: [labeled[i] for i in idxs] for ad, idxs in kova.items()}
         self.son_grup_sayisi = len(set(anahtarlar))
 
+        adlar = AdUretici()
         for split_name, imgs in splits.items():
             for ann in imgs:
-                fname = os.path.basename(ann.image_path)
-                shutil.copy2(ann.image_path, os.path.join(out_dir, 'images', split_name, fname))
-                label_name = os.path.splitext(fname)[0] + '.txt'
-                dst = os.path.join(out_dir, 'labels', split_name, label_name)
-                with open(dst, 'w') as f:
-                    for b in ann.bboxes:
-                        xc, yc, w, h = b.to_yolo(ann.img_width, ann.img_height)
-                        f.write(f"{b.class_id} {xc:.6f} {yc:.6f} {w:.6f} {h:.6f}\n")
+                # İki kamera klasöründe de `kare_001.jpg` olabilir
+                ad = adlar.al(govde(ann.image_path),
+                              on_ekli_govde(ann.image_path, self.folder))
+                uzanti = os.path.splitext(ann.image_path)[1]
+                shutil.copy2(ann.image_path,
+                             os.path.join(out_dir, 'images', split_name, ad + uzanti))
+                etiket.yaz(os.path.join(out_dir, 'labels', split_name, ad + '.txt'),
+                           ann.satirlar(yalniz_kutu=True))
 
-        yaml_path = os.path.join(out_dir, 'dataset.yaml')
-        with open(yaml_path, 'w') as f:
-            yaml.dump({
-                'path': os.path.abspath(out_dir),
-                'train': 'images/train',
-                'val': 'images/val',
-                'test': 'images/test',
-                'nc': len(self.label_classes),
-                'names': [lc.name for lc in self.label_classes],
-            }, f, default_flow_style=False, allow_unicode=True)
-
-        return yaml_path
+        return veri_yaml.yaz(os.path.join(out_dir, 'dataset.yaml'),
+                             [lc.name for lc in self.label_classes],
+                             train='images/train', val='images/val',
+                             test='images/test')

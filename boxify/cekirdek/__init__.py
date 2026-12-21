@@ -1,14 +1,28 @@
 """Boxify çekirdeği — arayüzden ve donanımdan bağımsız sözleşmeler.
 
-Bu paket bilerek dar tutuldu: PyQt5, ultralytics, tensorrt ya da kamera SDK'sı
-buraya **import edilmez**. Böylece çekirdek hiçbir donanım olmadan test
-edilebiliyor ve yeni bir kaynak/motor eklemek mevcut kodu değiştirmiyor.
+Buraya yalnızca standart kütüphane, numpy ve PyYAML girer; PyQt5, OpenCV,
+ultralytics, torch, tensorrt ya da kamera SDK'sı **import edilmez** (kuralı
+`testler/test_mimari.py` denetler). Böylece kurallar ekransız ve donanımsız
+sınanabiliyor, yeni bir kaynak/motor eklemek de mevcut kodu değiştirmiyor.
 
-Kanatlar (adaptörler) `boxify/adaptorler/` altında; her biri buradaki bir
-portu uyguluyor.
+    tipler     katmanlar arasında gezen veri (Kare, Tespit, KaynakBilgi)
+    portlar    dış dünyadan beklenen sözleşmeler (kaynak, motor, takipçi)
+    dosya      görsel ↔ etiket eşlemesi, çakışmayan çıktı adları
+    etiket     YOLO .txt okuma, denetleme, yazma
+    veri_yaml  data.yaml ve sınıf adları
+    on_denetim     veri eğitime hazır mı
+    egitim_plani   hazır ayarlar, skor okuma, hatayı açıklama
+    bolme      sızıntısız train/val/test dağıtımı
+    roi        ilgi alanı süzgeci
+    geometri   kutu örtüşmesi ve eşleştirme
+    metin      süre, boyut ve çubuk biçimleri
+
+Portların karşılıkları `boxify/adaptorler/` altında. Bütün resim:
+`docs/MIMARI.md`.
 """
 
 from .tipler import Kare, Tespit, KaynakBilgi
-from .portlar import KareKaynagi, CikarimMotoru
+from .portlar import KareKaynagi, CikarimMotoru, Takipci
 
-__all__ = ["Kare", "Tespit", "KaynakBilgi", "KareKaynagi", "CikarimMotoru"]
+__all__ = ["Kare", "Tespit", "KaynakBilgi", "KareKaynagi", "CikarimMotoru",
+           "Takipci"]

@@ -2,13 +2,11 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                               QListWidget, QListWidgetItem, QLabel,
                               QInputDialog, QColorDialog)
 from PyQt5.QtGui import QColor, QIcon, QPixmap
-from PyQt5.QtCore import pyqtSignal, Qt
+from PyQt5.QtCore import pyqtSignal
 
-DEFAULT_COLORS = [
-    QColor(255, 80, 80), QColor(80, 200, 80), QColor(80, 120, 255),
-    QColor(255, 165, 0), QColor(180, 80, 255), QColor(0, 200, 200),
-    QColor(255, 60, 180), QColor(0, 180, 100),
-]
+from ..core.dataset import DEFAULT_COLORS as RENKLER
+
+DEFAULT_COLORS = [QColor(*r) for r in RENKLER]
 
 
 class LabelPanel(QWidget):
@@ -127,7 +125,7 @@ class LabelPanel(QWidget):
         self.list_w.blockSignals(True)
         self.list_w.clear()
         for i, lc in enumerate(label_classes):
-            item = QListWidgetItem(self._color_icon(lc.color), f"{i}  {lc.name}")
+            item = QListWidgetItem(self._color_icon(QColor(*lc.color)), f"{i}  {lc.name}")
             self.list_w.addItem(item)
         self.list_w.blockSignals(False)
         if self.list_w.count() > 0:

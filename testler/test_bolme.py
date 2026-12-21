@@ -19,10 +19,11 @@ from ortak import yolu_kur, gecici, sahne_kareleri, sil, Rapor   # noqa: E402
 
 yolu_kur()
 
-from boxify.araclar.veri_bolme import (        # noqa: E402
-    kopya_grup_anahtarlari, bolumlere_dagit, grup_ozeti, dhash64,
-    group_duplicates, gorselleri_listele,
+from boxify.adaptorler.gorsel import dhash64, parmak_izi          # noqa: E402
+from boxify.cekirdek.bolme import (                               # noqa: E402
+    bolumlere_dagit, group_duplicates, grup_anahtarlari, grup_ozeti,
 )
+from boxify.cekirdek.dosya import gorselleri_listele              # noqa: E402
 
 
 def bolunmus_sahneler(yollar, anahtarlar, kare_sahne, oranlar=(0.6, 0.2, 0.2)):
@@ -57,7 +58,7 @@ def main() -> int:
                   f"{len(bolunen_eski)}/{SAHNE} sahne bölündü")
 
         # 2) Gruplamayla sızıntı OLMAMALI
-        anahtarlar = kopya_grup_anahtarlari(yollar, thresh=5)
+        anahtarlar = grup_anahtarlari([parmak_izi(y) for y in yollar], thresh=5)
         r.bilgi(grup_ozeti(anahtarlar))
         kova, bolunen = bolunmus_sahneler(yollar, anahtarlar, kare_sahne)
         r.kontrol(not bolunen, "yakın-kopya gruplaması sızıntıyı kapatıyor",

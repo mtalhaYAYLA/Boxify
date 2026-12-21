@@ -54,6 +54,8 @@ güven artık ikisinin birleşimi.
 
 import numpy as np
 
+from ..cekirdek import Takipci
+
 # Lucas-Kanade parametreleri: ardışık video kareleri için ayarlı
 _LK = dict(winSize=(21, 21), maxLevel=3,
            criteria=(3, 30, 0.01))          # 3 = COUNT | EPS
@@ -193,7 +195,7 @@ def benzerlik(yama_a, yama_b) -> float:
         return 0.0
 
 
-class KutuZinciri:
+class KutuZinciri(Takipci):
     """Bir kutuyu kare kare taşırken görünümünü ilk kareyle karşılaştırır.
 
     `kutu_tasi` tek adımı yapar; bu sınıf zinciri yönetir ve kutu nesneden

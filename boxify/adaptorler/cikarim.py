@@ -1,59 +1,156 @@
-"""Çıkarım motoru adaptörleri.
+"""Çıkarım motoru adaptörleri — modele açılan tek kapı.
 
-İki motor var ve ikisi aynı portu uyguluyor: aracın kodu hangisinin çalıştığını
-bilmiyor. Ultralytics her yerde çalışır ve varsayılan olan odur; ham TensorRT
-yolu yalnızca NVIDIA donanımında anlamlıdır ve orada gecikmeyi düşürür.
+Tespit isteyen araç `motor_ac(...)` ile bir `CikarimMotoru` alır ve hangi
+motorun çalıştığını bilmez. Eğitim, `val()` ile ölçüm ve biçim dönüştürme ise
+ultralytics'in kendi işleri; başka bir kütüphanede karşılıkları yok. Onları
+portun arkasına saklamak hiçbir şeyi değiştirilebilir yapmazdı, o yüzden o üç
+araç ham modeli `yolo_ac(...)` ile buradan açar.
+
+ultralytics ve torch ilk kullanımda import edilir: saniyeler sürüyorlar.
 """
 
 import os
-from typing import List
+from typing import Dict, List
 
+from .. import proje
 from ..cekirdek import Kare, Tespit, CikarimMotoru
+
+
+def kullanim_bildirimini_kapat():
+    """ultralytics'in kullanım istatistiği göndermesini bu süreçte kapat.
+
+    Açıkken her eğitim ve çıkarımda model dosyasının adı, donanım ve sürüm
+    bilgisi Google Analytics'e gider. Müşteri adı taşıyan bir model dosyası
+    için bu kabul edilemez. Kullanıcının genel ultralytics ayarı değişmez.
+    """
+    try:
+        from ultralytics.utils.events import events
+        events.enabled = False
+    except Exception:
+        pass
+
+
+def _agirlik_yeri(ad: str) -> str:
+    """Hazır ağırlık adı ('yolo11n.pt') → indirileceği sabit yer.
+
+    ultralytics çalışma klasörüne indirir: menüden açılınca orası rastgele,
+    kurumsal bilgisayarda çoğu zaman yazılamaz bir yer.
+    """
+    if os.path.dirname(ad) or os.path.exists(ad) or ad not in indirilebilir_agirliklar():
+        return ad
+    klasor = os.path.join(proje.AYAR_DIZIN, "modeller")
+    os.makedirs(klasor, exist_ok=True)
+    return os.path.join(klasor, ad)
+
+
+def bellek_bosalt():
+    """Biten eğitimin ekran kartında tuttuğu belleği geri ver."""
+    import gc
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def yolo_ac(model_yolu: str, istem: List[str] = None):
+    """Ham ultralytics modeli. `istem` verilirse metinle tespit eden model.
+
+    Metinle tespitte sınıf adlarını gömmek için CLIP gerekiyor; ultralytics onu
+    ilk kullanımda kendisi kuruyor (~340 MB). Aynı işi yapan Grounding DINO
+    transformers ve ayrı bir çeviri modeli getirirdi.
+    """
+    kullanim_bildirimini_kapat()
+    model_yolu = _agirlik_yeri(model_yolu)
+    if not istem:
+        from ultralytics import YOLO
+        return YOLO(model_yolu)
+    if "yoloe" in os.path.basename(model_yolu).lower():
+        from ultralytics import YOLOE
+        model = YOLOE(model_yolu)
+        try:
+            model.set_classes(istem, model.get_text_pe(istem))
+        except Exception:
+            model.set_classes(istem)
+    else:
+        from ultralytics import YOLOWorld
+        model = YOLOWorld(model_yolu)
+        model.set_classes(istem)
+    return model
+
+
+def sinif_adlari(model) -> Dict[int, str]:
+    """Ham modelin sınıf adları → {id: ad}"""
+    return {int(k): str(v) for k, v in dict(model.names or {}).items()}
+
+
+def indirilebilir_agirliklar() -> List[str]:
+    """ultralytics'in adından indirebildiği .pt dosyaları; kurulu değilse []."""
+    try:
+        from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
+        return [a for a in GITHUB_ASSETS_NAMES if a.endswith(".pt")]
+    except Exception:
+        return []
+
+
+def veri_cozumle(yaml_yolu: str):
+    """data.yaml'ı ultralytics'in kendi kurallarıyla çöz; olmazsa None."""
+    try:
+        from ultralytics.data.utils import check_det_dataset
+        return dict(check_det_dataset(yaml_yolu, autodownload=False))
+    except Exception:
+        return None
+
+
+def cpu_is_parcacigi(sayi: int):
+    """Çıkarımın kullanacağı CPU iş parçacığı sayısı."""
+    import torch
+    torch.set_num_threads(sayi)
 
 
 class UltralyticsMotoru(CikarimMotoru):
     """Her platformda çalışan varsayılan motor."""
 
     def __init__(self, model_yolu: str, conf: float = 0.25, iou: float = 0.45,
-                 imgsz: int = 640, cihaz=None, istem: List[str] = None):
+                 imgsz: int = 640, cihaz=None, istem: List[str] = None,
+                 en_fazla: int = 300, sinif_suzgeci: List[int] = None,
+                 sinifsiz_nms: bool = False, half: bool = False):
         self.model_yolu = model_yolu
-        self.conf = conf
-        self.iou = iou
-        self.imgsz = imgsz
-        self.cihaz = cihaz
         self.istem = list(istem or [])
+        self.sinif_suzgeci = list(sinif_suzgeci or [])
+        self._ayar = dict(conf=conf, iou=iou, imgsz=imgsz, device=cihaz,
+                          max_det=en_fazla)
+        # Yalnızca istenince gönderilir: ultralytics 8.4 `half` için kapalıyken
+        # bile her çağrıda "deprecated" uyarısı basıyor.
+        if sinifsiz_nms:
+            self._ayar["agnostic_nms"] = True
+        if half:
+            self._ayar["half"] = True
         self._model = None
+        self._adlar: Dict[int, str] = {}
         self.siniflar: List[str] = []
+        self.son_hiz = {}
+
+    @property
+    def adlar(self) -> Dict[int, str]:
+        return dict(self._adlar)
 
     def yukle(self) -> List[str]:
-        from ultralytics import YOLO
-        if self.istem:
-            ad = os.path.basename(self.model_yolu).lower()
-            if "yoloe" in ad:
-                from ultralytics import YOLOE
-                self._model = YOLOE(self.model_yolu)
-                try:
-                    self._model.set_classes(self.istem,
-                                            self._model.get_text_pe(self.istem))
-                except Exception:
-                    self._model.set_classes(self.istem)
-            else:
-                from ultralytics import YOLOWorld
-                self._model = YOLOWorld(self.model_yolu)
-                self._model.set_classes(self.istem)
-            self.siniflar = list(self.istem)
-        else:
-            self._model = YOLO(self.model_yolu)
-            adlar = dict(self._model.names)
-            self.siniflar = [adlar[i] for i in sorted(adlar)]
+        self._model = yolo_ac(self.model_yolu, self.istem)
+        self._adlar = (dict(enumerate(self.istem)) if self.istem
+                       else sinif_adlari(self._model))
+        self.siniflar = [self._adlar[i] for i in sorted(self._adlar)]
         return self.siniflar
 
     def calistir(self, kare: Kare) -> List[Tespit]:
         if self._model is None:
             self.yukle()
         sonuc = self._model.predict(
-            source=kare.goruntu, conf=self.conf, iou=self.iou,
-            imgsz=self.imgsz, device=self.cihaz, verbose=False)[0]
+            source=kare.goruntu, classes=self.sinif_suzgeci or None,
+            verbose=False, **self._ayar)[0]
+        self.son_hiz = dict(getattr(sonuc, "speed", None) or {})
         kutular = sonuc.boxes
         if kutular is None or not len(kutular):
             return []
@@ -61,7 +158,7 @@ class UltralyticsMotoru(CikarimMotoru):
         sinif = kutular.cls.cpu().numpy().astype(int)
         guven = kutular.conf.cpu().numpy()
         return [Tespit(float(a), float(b), float(c), float(d), int(s), float(g),
-                       self.siniflar[s] if 0 <= s < len(self.siniflar) else str(s))
+                       self._adlar.get(int(s), str(s)))
                 for (a, b, c, d), s, g in zip(xyxy, sinif, guven)]
 
     def kapat(self) -> None:
@@ -75,10 +172,11 @@ class TensorRTMotoru(CikarimMotoru):
     execute_async_v3 + tek stream ile çalışır. Gecikme dalgalanmasını (jitter)
     düşük tutmanın yolu bu.
 
-    UYARI: bu adaptör NVIDIA donanımı olmadan çalıştırılamaz ve bu makinede
-    doğrulanamadı. Kod jetson_test_pack/rt_pipeline/trt_engine.py'deki çalışan
-    sürümün port karşılığıdır; ilk kez gerçek kartta koşarken çıktısını
-    ultralytics motoruyla kıyaslayın.
+    DENEYSEL, kendiliğinden seçilmez (`motor_ac(..., ham_tensorrt=True)`).
+    Gerçek kartta doğrulanmadı ve iki eksiği biliniyor: üst üste binen
+    kutuları elemiyor (NMS yok; motor NMS'siz dışa aktarıldıysa aynı nesne
+    defalarca çıkar) ve kareyi oranını korumadan sıkıştırıyor. Kullanmadan önce
+    çıktısını ultralytics motoruyla kıyaslayın.
     """
 
     def __init__(self, motor_yolu: str, imgsz: int = 640, conf: float = 0.25,
@@ -201,17 +299,14 @@ class TensorRTMotoru(CikarimMotoru):
         self._motor = None
 
 
-def motor_ac(model_yolu: str, **kw) -> CikarimMotoru:
-    """Dosya uzantısına bakıp motoru seç.
+def motor_ac(model_yolu: str, ham_tensorrt: bool = False, **ayar) -> CikarimMotoru:
+    """Model dosyası için çıkarım motoru.
 
-    .engine dosyası TensorRT'nin kendi biçimi; ultralytics onu da açabiliyor
-    ama araya bir katman koyuyor. Donanım uygunsa ham yol tercih ediliyor,
-    değilse sessizce ultralytics'e düşülüyor — kullanıcı bir şey kaybetmiyor.
+    ayar: `UltralyticsMotoru`nun kurucu parametreleri. `.engine` dosyasını da
+    ultralytics açar; ham TensorRT yolu denenmediği için bilerek istenmeli.
     """
-    if os.path.splitext(model_yolu)[1].lower() == ".engine" \
+    if ham_tensorrt and os.path.splitext(model_yolu)[1].lower() == ".engine" \
             and TensorRTMotoru.kullanilabilir():
-        return TensorRTMotoru(model_yolu, imgsz=kw.get("imgsz", 640),
-                              conf=kw.get("conf", 0.25),
-                              siniflar=kw.get("siniflar"))
-    return UltralyticsMotoru(model_yolu, **{k: v for k, v in kw.items()
-                                            if k != "siniflar"})
+        return TensorRTMotoru(model_yolu, imgsz=ayar.get("imgsz", 640),
+                              conf=ayar.get("conf", 0.25))
+    return UltralyticsMotoru(model_yolu, **ayar)

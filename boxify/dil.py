@@ -81,10 +81,49 @@ def _cogul(sayi: str, tekil: str, cogul: str) -> str:
 # Sayaçlar ve durum mesajları f-string'le üretilir; birebir sözlük eşleşmesi
 # tutmaz. Yakalanan gruplar tr()'den tekrar geçer (araç adları da çevrilir).
 KALIPLAR = [(re.compile(d), k) for d, k in [
+    # Eğitim ön denetimi
+    (r"^train ve val aynı sınıf klasörlerini içermeli\. Farklı olanlar: (.+)$",
+     "train and val must contain the same class folders. Different ones: {}"),
+    (r"^Eğitim görseli olmayan sınıf: (.+)$", "Classes without training images: {}"),
+    (r"^Çok az örnekli sınıf \(en az (\d+) (.+) önerilir\): (.+)$",
+     "Classes with very few examples (at least {} {} recommended): {}"),
+    (r"^(.+) listesindeki (\d+) görsel diskte yok \(toplam (\d+)\)\. Veri taşındıysa yeniden böl\.$",
+     "{} lists {} images that are not on disk (of {}). If the data was moved, split it again."),
+    (r"^(.+): (\d+) bozuk etiket satırı var\. .+$",
+     "{}: {} broken label lines. ultralytics skips every image that has one; "
+     "Data Inspector shows where they are."),
+    (r"^(.+): (\d+)/(\d+) görselin etiket dosyası yok\. .+$",
+     "{}: {}/{} images have no label file. If they contain objects, the model "
+     "learns to ignore those objects."),
+    (r"^Eğitimde hiç örneği olmayan sınıf: (.+)$", "Classes with no training example: {}"),
+    (r"^Doğrulamada örneği olmayan sınıf \(skoru ölçülemez\): (.+)$",
+     "Classes with no validation example (score cannot be measured): {}"),
+    (r"^Etiketlerde poligonla düz kutu karışık \((\d+) düz kutu\); .+$",
+     "Labels mix polygons and plain boxes ({} plain boxes); segmentation training "
+     "may ignore the polygons."),
+    (r"^(.+) etiketlerinde data\.yaml'da olmayan sınıf numarası var: (.+)\. Sınıf sayısı (\d+)\.$",
+     "{} labels use class ids that are not in data.yaml: {}. Class count: {}."),
+    (r"^(\d+) grup hem train hem val tarafında: .+$",
+     "{} groups are in both train and val: validation contains near copies of "
+     "training frames, so the score will look better than it really is."),
+    (r"^sınıflandırma  \|  (\d+) sınıf  \|  (.+)$", "classification  |  {} classes  |  {}"),
+    (r"^Sınıf klasörleri bulundu ama train/val ayrımı yok\. [^\n]+\n\n(.+)$",
+     "Class folders found, but no train/val split. Copy the images as 80% train and "
+     "20% val? Near-identical frames stay on the same side.\n\n{}"),
+    # Sistem Denetimi
+    (r"^kurulu değil — (.+)$", "not installed — {}"),
+    (r"^(\d+) GB boş$", "{} GB free"),
+    (r"^Eğitim için en az (\d+) GB yer aç$", "Free at least {} GB for training"),
+    (r"^(.+) var ama PyTorch onu kullanmıyor; .+$",
+     "{} is present but PyTorch does not use it; training on the CPU is very slow"),
+    (r"^(.*): kurulu PyTorch bu kartı çalıştıramıyor$",
+     "{}: the installed PyTorch cannot run this card"),
+    (r"^PyTorch açılamadı \((.+)\)$", "PyTorch failed to load ({})"),
+    (r"^yazılamıyor \((.+)\)$", "not writable ({})"),
     (r"^•  (.+)$", "•  {}"),
     (r"^— (.+)$", "— {}"),
     # kenar çubuğu: "amblem + iki boşluk + araç adı" (ör. "✂  Video Kırpıcı")
-    (r"^([✂▣⚡✎☰◔⇥⚖◈])  (.+)$", "{}  {}"),
+    (r"^([✂▣⚡✎☰◔⇥⚖◈⚙])  (.+)$", "{}  {}"),
     (r"^sürüm (.+)$", "version {}"),
     # Model Karşılaştır: yuva adı ipucu ve sınıf/kare sayaçları
     (r"^Panelde görünecek ad \(ör\. YOLOv8n\) — boşsa Model (.+)$",
@@ -118,6 +157,20 @@ KALIPLAR = [(re.compile(d), k) for d, k in [
     (r"^(\d+) kare kaydedildi: (.+)$", "{} frames saved: {}"),
     (r"^✅ (\d+) kare kaydedildi\n📁 (.+)$", "✅ {} frames saved\n📁 {}"),
     (r"^(\d+) görsel kopyalandı → (.+)$", "{} images copied → {}"),
+    (r"^(\d+) kareye kutu taşındı\.$", "Boxes propagated to {} frames."),
+    (r"^Durma sebebi: (.+)$", "Stopped because: {}"),
+    (r"^(\d+)\. karede zaten kutu var, üstüne yazılmadı$",
+     "frame {} already has boxes, not overwritten"),
+    (r"^(\d+)\. kare okunamadı$", "frame {} could not be read"),
+    (r"^nesne (\d+) karedir görünmüyor$", "object not visible for {} frames"),
+    (r"^kutu nesneden kaydı \(görünüm benzerliği (.+)\)$",
+     "box drifted off the object (appearance similarity {})"),
+    (r"^(\d+) kare şüpheli: kutu ani değişti ya da bir nesne görünmedi\. "
+     r"Önce onlara bak\.$",
+     "{} suspicious frames: the box changed abruptly or an object was not "
+     "visible. Check those first."),
+    (r"^Gözden geçirilecek (\d+) şüpheli kare var$",
+     "{} suspicious frames left to review"),
     (r"^(\d+) kayıt karantinaya taşındı → (.+)$",
      "{} records moved to quarantine → {}"),
     (r"^(\d+) kayıt taşındı — denetim tazeleniyor…$",
@@ -146,6 +199,14 @@ KALIPLAR = [(re.compile(d), k) for d, k in [
     (r"^klip bulunamadı — (.+)$", "clip not found — {}"),
     (r"^kırpma başarısız — (.+)$", "trim failed — {}"),
     (r"^Oynatıcı — (.+)$", "Player — {}"),
+    (r"^'(.+)' sınıfı ve (\d+) kutusu silinecek; sonraki sınıfların numarası etiket "
+     r"dosyalarında bir azaltılacak\. Geri alınamaz — devam edilsin mi\?$",
+     "Class '{}' and its {} boxes will be deleted; later classes move down by one in the "
+     "label files. This cannot be undone — continue?"),
+    (r"^(.+  \|  .+ bbox)  \|  (\d+) poligon/bozuk satır korunuyor$",
+     "{}  |  {} polygon/invalid lines kept"),
+    (r"^Çıktı klasörü oluşturulamadı: (.+)$", "Could not create the output folder: {}"),
+    (r"^Video açılamadı\.\n(.+)$", "Could not open the video.\n{}"),
 ]]
 
 
@@ -201,6 +262,7 @@ SOZLUK = {
     "Eğitim": "Training",
     "Hata Analizi": "Error Analysis",
     "Model Karşılaştır": "Model Comparison",
+    "Doğruluk Kıyası": "Accuracy Comparison",
 
     # ── Araç kaydı: özetler ──
     "Videodan işe yarayan zaman aralıklarını kes":
@@ -417,11 +479,149 @@ SOZLUK = {
     "yanlışlıkla veri kaybetmezsin.":
         "No tool ever deletes files — cleanup always means moving to the "
         "quarantine folder, so you can't lose data by accident.",
-    "Eğitim adımı uygulamanın dışındadır: Veri Denetçi'nin ürettiği data.yaml "
-    "ile 'yolo train data=.../data.yaml model=yolo11n.pt' komutu yeterlidir.":
-        "The training step lives outside the app: with the data.yaml that "
-        "Data Inspector produces, the command "
-        "'yolo train data=.../data.yaml model=yolo11n.pt' is all you need.",
+    # ── Eğitim denetimi, hazır ayarlar, Sistem Denetimi ──
+    "Klasör…":
+        "Folder…",
+    "Elle ayarla":
+        "Set manually",
+    "Hazır ayar":
+        "Preset",
+    "Veri çeşitlendirme":
+        "Augmentation",
+    "data.yaml ya da sınıflandırma klasörü":
+        "data.yaml or a classification folder",
+    "Sınıflandırma için: her sınıfın görselleri kendi klasöründe\n(saglam/, kusurlu/ …). Bölünmemişse Boxify train/val diye ayırır.":
+        "For classification: each class keeps its images in its own folder\n(good/, faulty/ …). If it is not split yet, Boxify makes train/val.",
+    "Model boyutunu, epoch'u ve sabrı birlikte ayarlar.\nKendi modelinden devam ediyorsan model değişmez.":
+        "Sets model size, epochs and patience together.\nIf you continue from your own model, the model stays.",
+    "Eğitimde görseller rastgele aynalanır. Üzerinde yazı olan ya da\nsağı/solu farklı anlama gelen nesnede bu yanlış öğretir; kapat.":
+        "Training mirrors images at random. For objects with text, or where\nleft and right mean different things, that teaches the wrong thing; turn it off.",
+    "Sınıflandırma klasörü":
+        "Classification folder",
+    "Sınıf klasörleri train/val olarak bölünüyor…":
+        "Splitting the class folders into train/val…",
+    "Veri denetleniyor…":
+        "Checking the data…",
+    "Kıyasla":
+        "Compare",
+    "Eğitilen modeli bu araçta aç":
+        "Open the trained model in this tool",
+    "En iyi skor":
+        "Best score",
+    "Önce bir data.yaml ya da sınıflandırma klasörü seç.":
+        "Choose a data.yaml or a classification folder first.",
+    "Veri eğitime hazır değil":
+        "The data is not ready for training",
+    "Eğitim başlatılmadı; önce veriyi düzelt.":
+        "Training was not started; fix the data first.",
+    "Eğitim sürüyor; veri seti değiştirilmedi.":
+        "Training is running; the dataset was not changed.",
+    "Klasör tanınmadı":
+        "Folder not recognised",
+    "Her sınıfın görselleri kendi klasöründe olmalı; en az iki sınıf klasörü gerekir (ör. saglam/ ve kusurlu/).":
+        "Each class needs its images in its own folder, with at least two class folders (e.g. good/ and faulty/).",
+    "Veride dikkat edilecekler":
+        "Things to check in the data",
+    "Klasör bölünmemiş":
+        "Folder is not split",
+    "Yine de eğitilsin mi?":
+        "Train anyway?",
+    "Hızlı deneme":
+        "Quick trial",
+    "Dengeli (önerilen)":
+        "Balanced (recommended)",
+    "En yüksek doğruluk":
+        "Highest accuracy",
+    "Yön önemli: aynalama yok":
+        "Directional: no mirroring",
+    "Tepeden: dikey de çevir":
+        "Top-down: flip vertically",
+    "Test bölümü ölçülüyor…":
+        "Measuring the test split…",
+    "İptal edildi.":
+        "Cancelled.",
+    "Sınıflandırma klasöründe train/ ve val/ olmalı; ikisinin içinde de her sınıf için bir klasör.":
+        "A classification folder needs train/ and val/, each with one folder per class.",
+    "Sınıflandırma için en az iki sınıf klasörü gerekir.":
+        "Classification needs at least two class folders.",
+    "Doğrulama bölümü (val) boş; skor ölçülemez.":
+        "The validation split (val) is empty; no score can be measured.",
+    "data.yaml içinde sınıf adı (names) yok.":
+        "data.yaml has no class names (names).",
+    "Poz modeli için data.yaml içinde kpt_shape alanı gerekir.":
+        "A pose model needs the kpt_shape field in data.yaml.",
+    "Eğitim bölümünde (train) görsel bulunamadı. Klasör taşındıysa data.yaml'ı yeni yerinden seç.":
+        "No images found in the training split (train). If the folder was moved, choose data.yaml from its new place.",
+    "Doğrulama bölümünde (val) görsel bulunamadı; skor ölçülemez.":
+        "No images found in the validation split (val); no score can be measured.",
+    "Eğitim görsellerinin hiçbirinde etiket bulunamadı. Etiketler, images/ klasörünün yanındaki labels/ içinde olmalı.":
+        "None of the training images has a label. Labels belong in labels/, next to the images/ folder.",
+    "Yönlü kutu modeli seçildi ama etiketler düz kutu. Dört köşeli etiket gerekir ya da adında -obb olmayan bir model seç.":
+        "An oriented-box model is selected but the labels are plain boxes. Use four-corner labels, or choose a model without -obb in its name.",
+    "Segmentasyon modeli seçildi ama etiketler düz kutu. Tespit modeli seç (adında -seg olmayan) ya da poligon etiketi hazırla.":
+        "A segmentation model is selected but the labels are plain boxes. Choose a detection model (without -seg in its name) or prepare polygon labels.",
+    "Sınıflandırma klasörü seçildi; başlangıç ağırlığı da -cls olmalı (ör. yolo11n-cls.pt).":
+        "A classification folder is selected; the starting weights must be -cls too (e.g. yolo11n-cls.pt).",
+    "Sınıflandırma modeli data.yaml ile değil, sınıf klasörleriyle eğitilir. 'Klasör…' düğmesiyle klasörü seç ya da tespit modeli kullan.":
+        "A classification model trains on class folders, not data.yaml. Choose the folder with 'Folder…' or use a detection model.",
+    "Sistem Denetimi":
+        "System Check",
+    "Raporu Kopyala":
+        "Copy Report",
+    "Destek isterken bu metni gönder; içinde dosya yolu ve kullanıcı adı yok":
+        "Send this text when asking for support; it holds no file paths or user name",
+    "Yeniden Denetle":
+        "Check Again",
+    "Bu bilgisayarın eğitime ve etiketlemeye hazır olup olmadığını gösterir.":
+        "Shows whether this computer is ready for training and labelling.",
+    "Denetleniyor…":
+        "Checking…",
+    "Düzeltilmesi gereken bir şey var; komutu terminalde çalıştırıp Boxify'ı yeniden aç.":
+        "Something needs fixing; run the command in a terminal and reopen Boxify.",
+    "Rapor panoya kopyalandı.":
+        "Report copied to the clipboard.",
+    "Boxify çalışır; işaretli maddeler bazı işleri kısıtlar.":
+        "Boxify will work; the marked items limit some tasks.",
+    "Her şey hazır.":
+        "Everything is ready.",
+    "Ekran kartı":
+        "Graphics card",
+    "NVIDIA kart yok; etiketleme çalışır, eğitim yavaş olur":
+        "No NVIDIA card; labelling works, training will be slow",
+    "Ayar klasörü":
+        "Settings folder",
+    "yazılabiliyor":
+        "writable",
+    "PyTorch kurulu değil":
+        "PyTorch is not installed",
+    "MPS yok; işlemci kullanılacak, eğitim yavaş olur":
+        "No MPS; the CPU will be used and training will be slow",
+    "yok — Video Kırpıcı ve Kare Alıcı kapalı":
+        "missing — Video Trimmer and Frame Grabber are disabled",
+    "arayüz açılmaz":
+        "the interface will not open",
+    "eğitim ve otomatik etiketleme çalışmaz":
+        "training and auto-labelling will not work",
+    "MLflow (isteğe bağlı)":
+        "MLflow (optional)",
+    "Ev klasöründeki .config/boxify4 için yazma izni ver":
+        "Give write permission to .config/boxify4 in your home folder",
+    "Python 3.9 ya da üstünü kur":
+        "Install Python 3.9 or newer",
+    "kurulu değil":
+        "not installed",
+    "kurulu":
+        "installed",
+    "Ekran kartı, PyTorch ve ffmpeg hazır mı; eksikse çözümü":
+        "Are the graphics card, PyTorch and ffmpeg ready, and how to fix what is missing",
+    "Bu veriyle eğit →":
+        "Train on this data →",
+    "Oluşan data.yaml'ı Eğitim aracında aç":
+        "Open the new data.yaml in the Training tool",
+    "  Çözüm: Veri Denetçi'de 'Yakın-kopya grubu' ile yeniden böl.":
+        "  Fix: split again in Data Inspector with 'Near-duplicate group'.",
+    "Eğitim aracı koşudan önce veriyi denetler: olmayan sınıf numarası, eksik etiket ve train/val sızıntısı saatler sonra değil, başlarken söylenir.":
+        "The Training tool checks the data before a run: unknown class ids, missing labels and train/val leakage are reported at the start, not hours later.",
 
     # ── Ortak / menüler ──
     "Dosya": "File",
@@ -1334,9 +1534,167 @@ SOZLUK = {
     "Bu son kare; taşınacak yer yok.": "This is the last frame; nowhere to propagate.",
     "Taşıma bitti": "Propagation finished",
     "opencv gerekli": "opencv required",
+    "Bu karedeki kutuları sonraki karelere taşır (yapay zekâ takibiyle)":
+        "Propagates this frame's boxes to the following frames (AI tracking)",
+    "Şüpheliler": "Suspicious",
+    "Kutu taşımada şüpheli bulunan karelere sırayla gider":
+        "Steps through the frames flagged as suspicious during propagation",
+    "Akıllı takip (SAM 2) — önerilen": "Smart tracking (SAM 2) — recommended",
+    "Nesneyi tanır: dönse, elle kapansa ya da kaybolup geri gelse "
+    "de izler. Ekran kartı varsa hızlıdır, yoksa yavaş çalışır.":
+        "Recognizes the object: follows it through rotation, occlusion by "
+        "hands, or leaving and returning. Fast with a GPU, slow without one.",
+    "Bunun için ultralytics kurulu olmalı.": "This requires ultralytics.",
+    "İlk kullanımda model bir kez indirilir (162 MB).":
+        "The model is downloaded once on first use (162 MB).",
+    "Hızlı takip (optik akış)": "Quick tracking (optical flow)",
+    "Model gerektirmez. Az hareketli nesnede birkaç kare için uygun.":
+        "Needs no model. Suits a few frames of a slow-moving object.",
+    "Kaç kareye taşınsın?": "Propagate to how many frames?",
+    "Sonraki kare sayısı:": "Frames after this one:",
+    "Yalnızca kutusu olmayan karelere yazılır; kutusu olan kareye "
+    "gelince durur.":
+        "Only frames without boxes are written; stops at a frame that has some.",
+    "Taşı": "Propagate",
+    "Kutular taşınıyor": "Propagating boxes",
+    "Kutular taşınıyor…": "Propagating boxes…",
+    "Hazırlanıyor…": "Preparing…",
+    "Model indiriliyor (yalnızca bir kez)…": "Downloading model (one time only)…",
+    "Model yükleniyor…": "Loading model…",
+    "Durduruluyor…": "Stopping…",
+    "Taşınacak yer yok": "Nowhere to propagate",
+    "Sonraki karede zaten kutu var; üstüne yazılmaz.":
+        "The next frame already has boxes; they are not overwritten.",
+    "Taşıma yarıda kaldı": "Propagation was interrupted",
+    "Takip bir tahmindir — taşınan kutuları gözden geçir.":
+        "Tracking is an estimate — review the propagated boxes.",
+    "Tamam": "OK",
+    "Vazgeç": "Cancel",
+    "Şüphelilere bak": "Review suspicious",
+    "Taşımayı geri al": "Undo propagation",
+    "Taşıma geri alındı.": "Propagation undone.",
+    "kullanıcı durdurdu": "stopped by user",
+    "takip kayboldu": "track lost",
+    "kare boyutu değişti": "frame size changed",
+    "çizilen kutudaki nesne ayırt edilemedi":
+        "the object in the drawn box could not be isolated",
 
     # ── Veri Birleştir ──
     "⇉  Veri Setlerini Birleştir…": "⇉  Merge Datasets…",
+    # ── Doğruluk Kıyası ──
+    "İki veya daha fazla modeli kıyasla, sunum raporu ve MLflow'a yaz":
+        "Compare two or more models, write a presentation report and log to MLflow",
+    "Sınırsız sayıda .pt modelini kıyaslar: data.yaml verilirse aynı "
+    "veride ölçer (sınıflar adla eşlenir), verilmezse modellerin içindeki "
+    "eğitim kayıtlarını kıyaslar. mAP, kesinlik, duyarlılık, hız ve "
+    "model künyesini tek dosyalık HTML rapora ve MLflow'a yazar.":
+        "Compares any number of .pt models: with a data.yaml it measures them on "
+        "the same data (classes matched by name), without one it compares the "
+        "training records stored inside the models. Writes mAP, precision, "
+        "recall, speed and model details to a single-file HTML report and MLflow.",
+    "Veri elinde değilse data.yaml'ı boş bırak: modellerin eğitimde "
+    "kaydettiği sonuçlar kıyaslanır — hızlı bir ön bakış, ama her model "
+    "kendi val setinde ölçüldüğünden kesin karar için ortak veriyle ölç.":
+        "No data at hand? Leave data.yaml empty: the results the models recorded "
+        "during training are compared — a quick first look, but each model was "
+        "measured on its own val set, so measure on shared data for a final call.",
+    "Son kararı 'test' bölümüyle ver: eğitimde erken durdurma 'val'e "
+    "baktığı için 'val' skoru eğitilen modelin lehine hafifçe şişer.":
+        "Make the final call on the 'test' split: early stopping watches "
+        "'val' during training, so the 'val' score is slightly inflated in "
+        "the trained model's favor.",
+    "conf'u 0.001'de bırak — mAP bütün eşiklerin ortalamasıdır, "
+    "yüksek conf bu ortalamayı yapay olarak düşürür.":
+        "Leave conf at 0.001 — mAP averages over all thresholds, and a high "
+        "conf artificially lowers that average.",
+    "Genel mAP farkı küçükse 'Sınıf bazında' sekmesine bak: senin için "
+    "önemli olan sınıfta öndeki model daha doğru seçimdir.":
+        "If the overall mAP gap is small, check the 'Per class' tab: the "
+        "model that leads on the class you care about is the better pick.",
+    "MLflow'da Aç ile turları seçip Compare'e bas; aynı koşunun turları "
+    "ortak kiyas_id etiketini taşır.":
+        "Use Open in MLflow, select the runs and press Compare; runs from "
+        "the same comparison share the kiyas_id tag.",
+    "Doğruluk Kıyası — birden çok modeli kıyasla":
+        "Accuracy Comparison — compare multiple models",
+    "Model ekle ve Başlat'a bas. data.yaml seçersen modeller aynı veride ölçülür.":
+        "Add models and press Start. With a data.yaml the models are measured on the same data.",
+    "Etiketli veri (isteğe bağlı)": "Labeled data (optional)",
+    "data.yaml — boşsa eğitim kayıtları kıyaslanır":
+        "data.yaml — if empty, training records are compared",
+    "data.yaml seçimini kaldır": "Clear the data.yaml selection",
+    "Veri seçilmedi: modellerin içine eğitimde yazılmış sonuçlar ve epoch "
+    "eğrileri kıyaslanır, hız ölçülür. Her model kendi val setinde "
+    "ölçüldüğü için birebir kıyas değildir.":
+        "No data selected: the results and epoch curves written into the models "
+        "during training are compared and speed is measured. Each model was "
+        "measured on its own val set, so this is not a like-for-like comparison.",
+    "Her modeli kendi eğitim boyutunda ölç": "Measure each model at its training size",
+    "Açıkken her model eğitildiği imgsz ile ölçülür — sahada nasıl\n"
+    "çalışacaksa öyle. 1280 ile eğitilmiş modeli 640'ta ölçmek onu\n"
+    "haksız yere kötü gösterir. Kapalıyken aşağıdaki ortak imgsz kullanılır.":
+        "When on, each model is measured at the imgsz it was trained with — the\n"
+        "way it will run in the field. Measuring a model trained at 1280 at 640\n"
+        "makes it look unfairly bad. When off, the shared imgsz below is used.",
+    "Raporu Aç": "Open Report",
+    "Tek dosyalık sunum raporunu (rapor.html) tarayıcıda açar.\n"
+    "Grafikler dosyanın içinde; e-postayla gönderilebilir.":
+        "Opens the single-file presentation report (rapor.html) in the browser.\n"
+        "The charts are embedded; it can be sent by e-mail.",
+    "Klasör": "Folder",
+    "Çıktı klasörünü dosya yöneticisinde açar": "Opens the output folder in the file manager",
+    "Eğitim kayıtları okunuyor, hız ölçülüyor…": "Reading training records, measuring speed…",
+    "Bitti. Sunum raporu için 'Raporu Aç'.": "Done. Use 'Open Report' for the presentation report.",
+    "Param. (M)": "Params (M)",
+    "Boyut (MB)": "Size (MB)",
+    "Özet": "Summary",
+    "Sınıf bazında": "Per class",
+    "Günlük": "Log",
+    "Kesinlik": "Precision",
+    "Duyarlılık": "Recall",
+    "Çıkarım (ms/görsel)": "Inference (ms/image)",
+    "Not": "Note",
+    "Etiketli veri": "Labeled data",
+    "Bölüm": "Split",
+    "Modellerin hiçbirinin eğitimde görmediği bölümü seç. Eğitimde\n"
+    "erken durdurma 'val' bölümüne bakar; son karar için 'test' daha dürüsttür.":
+        "Pick the split none of the models saw in training. Early stopping\n"
+        "watches 'val' during training; 'test' is more honest for the final call.",
+    "Sayı sınırı yok. Etiket, dosya adından üretilir.":
+        "No limit on the count. The label is derived from the file name.",
+    "+ Model Ekle…": "+ Add Model…",
+    "Ölçüm ayarları": "Measurement settings",
+    "mAP için düşük tutulmalı (0.001): eğri bütün eşiklerde çizilir.\n"
+    "Yükseltmek mAP'i yapay olarak düşürür.":
+        "Keep it low for mAP (0.001): the curve is drawn over all thresholds.\n"
+        "Raising it artificially lowers mAP.",
+    "Cihaz": "Device",
+    "FP16 (yalnız GPU)": "FP16 (GPU only)",
+    "raporun ve MLflow deposunun yazılacağı klasör":
+        "folder the report and the MLflow store are written to",
+    "MLflow'da Aç": "Open in MLflow",
+    "Çıktı klasöründeki MLflow deposuyla yerel bir 'mlflow ui' başlatır\n"
+    "ve tarayıcıda açar. Kıyas için turları seçip 'Compare'e bas.":
+        "Starts a local 'mlflow ui' on the MLflow store in the output folder\n"
+        "and opens it in the browser. Select runs and press 'Compare'.",
+    "▶  Kıyası Başlat": "▶  Start Comparison",
+    "Ölçülmekte olan model bitince durur":
+        "Stops once the model being measured finishes",
+    "Kıyas çıktı klasörü": "Comparison output folder",
+    "Tek model": "Single model",
+    "Tek model seçili: sonuç bir kıyas değil, o modelin ölçümü olur. "
+    "Yine de devam edilsin mi?":
+        "Only one model selected: the result is a measurement of that model, "
+        "not a comparison. Continue anyway?",
+    "Ölçülüyor…": "Measuring…",
+    "Şu anki model bitince durulacak…": "Will stop after the current model…",
+    "Bitti.": "Done.",
+    "Sınıf (mAP50-95)": "Class (mAP50-95)",
+    "MLflow açılamadı": "Could not open MLflow",
+    "MLflow arayüzü açılıyor…": "Opening the MLflow UI…",
+    "data.yaml'da sınıf listesi (names) bulunamadı":
+        "No class list (names) found in data.yaml",
+
     "Veri Setlerini Birleştir — sınıf eşlemeli":
         "Merge Datasets — with class mapping",
     "Kaynak veri setleri": "Source datasets",
@@ -1379,6 +1737,28 @@ SOZLUK = {
     "Veri setinin görsel klasörü": "The dataset's image folder",
     "Boş klasör": "Empty folder",
     "Bu klasörde görsel bulunamadı.": "No images found in this folder.",
+    # ortak hata ve onay pencereleri
+    "Beklenmeyen hata": "Unexpected error",
+    "Bir şey ters gitti ama Boxify açık kaldı. Son yaptığın işin sonucunu kontrol et.":
+        "Something went wrong, but Boxify is still running. Check the result of your last action.",
+    "Kaydedilemedi": "Could not save",
+    "Sınıfı sil": "Delete class",
+    "Bu klasörde önceki bir bölme var. Üstüne yazılırsa aynı görsel hem train hem val "
+    "tarafında kalabilir ve doğrulama skoru şişer.\nYine de devam edilsin mi?":
+        "This folder already holds an earlier split. Writing over it can leave the same image "
+        "in both train and val and inflate the validation score.\nContinue anyway?",
+    "Okunamadı: data.yaml boş ya da bozuk": "Could not read: data.yaml is empty or damaged",
+    "data.yaml okunamadı ya da boş.": "data.yaml could not be read or is empty.",
+    # etiket denetimi
+    "sayıya çevrilemedi": "not a number",
+    "koordinat 0-1 dışında": "coordinate outside 0-1",
+    "sıfır/negatif kutu boyutu": "zero/negative box size",
+    "kutu görsel kenarından taşıyor": "box extends past the image edge",
+    "aynı kutu tekrar ediyor": "duplicate box",
+    "6. kolon (güven) var — eğitim bunu beklemez":
+        "has a 6th column (confidence) — training does not expect it",
+    "poligon (segmentasyon) — kutu olarak sayıldı":
+        "polygon (segmentation) — counted as a box",
 }
 
 

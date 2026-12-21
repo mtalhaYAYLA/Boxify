@@ -15,15 +15,15 @@ Tasarım kararları:
   ayrıştırarak değil `add_callback` ile alınıyor.
 * **Sızıntı denetimi eğitimden önce.** train ve val aynı sahnenin karelerini
   paylaşıyorsa skor şişer; bu sessizce olursa modelin iyi olduğunu sanırsın.
-  Denetim Veri Denetçi ile aynı koddan gelir (veri_bolme.py).
+  Denetim Veri Denetçi ile aynı koddan gelir (cekirdek/bolme.py).
 
 Bağımlılık: PyQt5, ultralytics, PyYAML, opencv (sızıntı denetimi için).
 """
 
 import os
+import re
 import sys
 import time
-import traceback
 
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QSplitter, QVBoxLayout, QHBoxLayout,
@@ -32,312 +32,19 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox, QTextEdit, QTabWidget, QScrollArea, QSizePolicy, QFrame,
     QTableWidget, QTableWidgetItem
 )
-from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize
+from PyQt5.QtCore import Qt, pyqtSignal, QSize
 from PyQt5.QtGui import QPainter, QColor, QPen, QFont
 
-from ..tema import STYLE, renk, koyu_mu
-from ..dil import tr
+from ..tema import renk, koyu_mu
 from ..klasor_ac import klasoru_ac
-from .model_bilgi import cihaz_combo_doldur
-from .model_secici import ModelSecici
-from .mlflow_kayit import mlflow_var
-
-
-
-# ─────────────────────────────────────────────── sızıntı denetimi
-
-class SizintiIscisi(QThread):
-    """data.yaml'daki train/val bölümleri aynı sahneyi paylaşıyor mu?
-
-    Aynı karenin (ya da neredeyse aynısının) hem train'e hem val'e düşmesi
-    doğrulama skorunu şişirir. Denetim, Veri Denetçi'nin yakın-kopya
-    gruplamasını kullanır: bir grup hem train hem val tarafında görünüyorsa
-    sızıntı vardır.
-    """
-
-    log = pyqtSignal(str)
-    progress = pyqtSignal(int, int)
-    done = pyqtSignal(dict)
-
-    def __init__(self, yaml_yolu: str, esik: int = 5, en_fazla: int = 4000):
-        super().__init__()
-        self.yaml_yolu = yaml_yolu
-        self.esik = esik
-        self.en_fazla = en_fazla
-        self._iptal = False
-
-    def iptal(self):
-        self._iptal = True
-
-    def run(self):
-        try:
-            from .veri_bolme import (dhash64, group_duplicates,
-                                     gorselleri_listele)
-            import cv2
-            import numpy as np
-            import yaml
-        except ImportError as e:
-            self.done.emit({"hata": f"Gerekli paket yok: {e}"})
-            return
-
-        try:
-            with open(self.yaml_yolu, "r", encoding="utf-8") as f:
-                cfg = yaml.safe_load(f) or {}
-        except Exception as e:
-            self.done.emit({"hata": f"data.yaml okunamadı: {e}"})
-            return
-
-        kok = cfg.get("path") or os.path.dirname(os.path.abspath(self.yaml_yolu))
-
-        def coz(deger):
-            """train/val alanı klasör, liste dosyası ya da liste olabilir."""
-            if not deger:
-                return []
-            if isinstance(deger, (list, tuple)):
-                yollar = []
-                for d in deger:
-                    yollar += coz(d)
-                return yollar
-            p = deger if os.path.isabs(deger) else os.path.join(kok, deger)
-            if os.path.isdir(p):
-                return gorselleri_listele(p)
-            if os.path.isfile(p):
-                with open(p, "r", encoding="utf-8") as f:
-                    return [l.strip() for l in f if l.strip()]
-            return []
-
-        train = coz(cfg.get("train"))
-        val = coz(cfg.get("val"))
-        if not train or not val:
-            self.done.emit({"hata": "",
-                            "uyari": "train veya val bölümü boş — sızıntı denetimi atlandı.",
-                            "train": len(train), "val": len(val), "sizan": 0})
-            return
-
-        # Çok büyük veri setinde her kareyi okumak pahalı; eşit aralıkla örnekle
-        def ornekle(liste):
-            if len(liste) <= self.en_fazla:
-                return list(enumerate(liste))
-            adim = len(liste) / self.en_fazla
-            return [(int(i * adim), liste[int(i * adim)]) for i in range(self.en_fazla)]
-
-        t_orn, v_orn = ornekle(train), ornekle(val)
-        tumu = [p for _i, p in t_orn] + [p for _i, p in v_orn]
-        tarafi = ["train"] * len(t_orn) + ["val"] * len(v_orn)
-
-        hashes = []
-        for i, p in enumerate(tumu):
-            if self._iptal:
-                self.done.emit({"hata": "", "iptal": True})
-                return
-            h = None
-            try:
-                g = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
-                if g is not None:
-                    h = dhash64(g)
-            except Exception:
-                h = None
-            hashes.append(h)
-            if i % 25 == 0:
-                self.progress.emit(i + 1, len(tumu))
-        self.progress.emit(len(tumu), len(tumu))
-
-        sizan, ornekler = 0, []
-        for grup in group_duplicates(hashes, self.esik):
-            taraflar = {tarafi[i] for i in grup}
-            if len(taraflar) > 1:
-                sizan += 1
-                if len(ornekler) < 5:
-                    t = next(i for i in grup if tarafi[i] == "train")
-                    v = next(i for i in grup if tarafi[i] == "val")
-                    ornekler.append((os.path.basename(tumu[t]),
-                                     os.path.basename(tumu[v])))
-
-        self.done.emit({"hata": "", "train": len(train), "val": len(val),
-                        "orneklenen": len(tumu), "sizan": sizan,
-                        "ornekler": ornekler})
-
-
-# ─────────────────────────────────────────────── eğitim işçisi
-
-class EgitimIscisi(QThread):
-    """ultralytics eğitimini arka planda koşturur, epoch başına metrik yollar."""
-
-    log = pyqtSignal(str)
-    epoch = pyqtSignal(dict)          # {"epoch", "epochs", "loss", "map50", "map"}
-    failed = pyqtSignal(str)
-    done = pyqtSignal(dict)           # {"best", "last", "dizin", "sure", "epoch"}
-
-    def __init__(self, cfg: dict):
-        super().__init__()
-        self.cfg = cfg
-        self._iptal = False
-        self._trainer = None
-        self._son_epoch = 0
-
-    def iptal(self):
-        """Bir sonraki epoch sınırında dur; ultralytics kendi durma bayrağını
-        `trainer.stop` ile okuyor, yani süreci öldürmeye gerek yok — o ana
-        kadarki en iyi ağırlık diske yazılmış olarak kalır."""
-        self._iptal = True
-        if self._trainer is not None:
-            self._trainer.stop = True
-
-    def _mlflow_kur(self, cfg: dict):
-        """MLflow kaydını açıkça aç ya da kapat.
-
-        ultralytics'te MLflow geri çağrımı hazır gelir ve ayarı **varsayılan
-        olarak açıktır**: mlflow kurulu bir makinede eğitim, kullanıcı hiç
-        istemeden ./mlruns altına yazmaya başlar. Bu yüzden kapalı durum da
-        açık durum kadar açıkça yazılıyor — sessiz kayıt, sürpriz demektir.
-        """
-        try:
-            from ultralytics.utils import SETTINGS
-        except Exception:
-            return
-
-        if not cfg.get("mlflow"):
-            try:
-                SETTINGS["mlflow"] = False
-            except Exception:
-                pass
-            return
-
-        from .mlflow_kayit import depo_yolu, izleme_adresi, kayit_ipucu
-        depo = depo_yolu(cfg["proje"])
-        os.makedirs(depo, exist_ok=True)
-        # SQLite depo: sunucu gerekmiyor ve klasör projeyle taşınıyor. Dosya
-        # tabanlı depo ("file:…") MLflow 3.x'te bakım moduna alındı, kayıt
-        # açmaya çalışınca istisna fırlatıyor — yani eski hâli o sürümlerde
-        # sessizce değil, gürültülü biçimde çalışmıyordu.
-        os.environ["MLFLOW_TRACKING_URI"] = izleme_adresi(cfg["proje"])
-        os.environ["MLFLOW_EXPERIMENT_NAME"] = "boxify-egitim"
-        os.environ["MLFLOW_RUN"] = cfg["ad"]
-        try:
-            SETTINGS["mlflow"] = True
-        except Exception:
-            pass
-        self.log.emit(f"MLflow kaydı açık → {depo}")
-        self.log.emit("İncelemek için:  " + kayit_ipucu(cfg["proje"]))
-
-    def run(self):
-        cfg = self.cfg
-        t0 = time.time()
-        try:
-            from ultralytics import YOLO
-        except Exception as e:
-            self.failed.emit(f"ultralytics yüklenemedi: {e}")
-            return
-
-        self._mlflow_kur(cfg)
-
-        try:
-            model = YOLO(cfg["baslangic"])
-        except Exception as e:
-            self.failed.emit(f"Model açılamadı ({cfg['baslangic']}):\n{e}")
-            return
-
-        def kaydet_trainer(trainer):
-            self._trainer = trainer
-            if self._iptal:
-                trainer.stop = True
-
-        def epoch_sonu(trainer):
-            self._trainer = trainer
-            if self._iptal:
-                trainer.stop = True
-                return
-            m = dict(getattr(trainer, "metrics", {}) or {})
-            kayip = None
-            try:
-                tl = trainer.label_loss_items(trainer.tloss)
-                kayip = float(sum(v for v in tl.values() if v is not None))
-            except Exception:
-                kayip = None
-
-            def al(*adaylar):
-                for a in adaylar:
-                    if a in m and m[a] is not None:
-                        return float(m[a])
-                return None
-
-            # Eğitim bitince ultralytics best.pt'yi bir kez daha doğruluyor ve bu
-            # da aynı geri çağrımı tetikliyor. O turda trainer.epoch son epoch'ta
-            # kalır, yani numara toplam epoch'u bir aşar: yeni bir epoch değil,
-            # aynı sonucun tekrarı. Eğriye ikinci kez nokta koymamak için elenir.
-            no = int(getattr(trainer, "epoch", 0)) + 1
-            toplam = int(getattr(trainer, "epochs", cfg["epochs"]))
-            if no > toplam or no <= self._son_epoch:
-                return
-            self._son_epoch = no
-
-            self.epoch.emit({
-                "epoch": no,
-                "epochs": toplam,
-                "loss": kayip,
-                "map50": al("metrics/mAP50(B)", "metrics/mAP50(P)", "metrics/mAP50(M)"),
-                "map": al("metrics/mAP50-95(B)", "metrics/mAP50-95(P)", "metrics/mAP50-95(M)"),
-                "fitness": float(getattr(trainer, "fitness", 0.0) or 0.0),
-            })
-
-        model.add_callback("on_train_start", kaydet_trainer)
-        model.add_callback("on_fit_epoch_end", epoch_sonu)
-
-        kw = dict(
-            data=cfg["data"],
-            epochs=cfg["epochs"],
-            batch=cfg["batch"],
-            imgsz=cfg["imgsz"],
-            patience=cfg["patience"],
-            project=cfg["proje"],
-            name=cfg["ad"],
-            exist_ok=True,
-            workers=cfg["workers"],
-            seed=cfg["seed"],
-            optimizer=cfg["optimizer"],
-            lr0=cfg["lr0"],
-            val=True,
-            plots=cfg["plots"],
-            verbose=True,
-        )
-        if cfg["device"] is not None:
-            kw["device"] = cfg["device"]
-        if cfg["freeze"]:
-            kw["freeze"] = cfg["freeze"]
-        if cfg["resume"]:
-            kw["resume"] = True
-        if cfg["save_period"] > 0:
-            kw["save_period"] = cfg["save_period"]
-
-        ayar = ", ".join(f"{k}={v}" for k, v in sorted(kw.items())
-                         if k not in ("data", "project"))
-        self.log.emit(f"Başlangıç ağırlığı: {cfg['baslangic']}")
-        self.log.emit(f"Veri: {cfg['data']}")
-        self.log.emit(f"Ayarlar: {ayar}")
-
-        try:
-            model.train(**kw)
-        except Exception as e:
-            if self._iptal:
-                self.log.emit("Eğitim iptal edildi.")
-            else:
-                self.failed.emit(f"{type(e).__name__}: {e}\n\n"
-                                 + traceback.format_exc(limit=4))
-                return
-
-        tr = self._trainer
-        dizin = str(getattr(tr, "save_dir", "") or
-                    os.path.join(cfg["proje"], cfg["ad"]))
-        best = os.path.join(dizin, "weights", "best.pt")
-        last = os.path.join(dizin, "weights", "last.pt")
-        self.done.emit({
-            "best": best if os.path.exists(best) else "",
-            "last": last if os.path.exists(last) else "",
-            "dizin": dizin,
-            "sure": time.time() - t0,
-            "epoch": int(getattr(tr, "epoch", 0)) + 1 if tr is not None else 0,
-            "iptal": self._iptal,
-        })
+from .ortak.model_bilgi import cihaz_combo_doldur
+from .ortak.model_secici import ModelSecici
+from ..dil import tr
+from .egitim_iscileri import DenetimIscisi, EgitimIscisi, SinifBolIscisi
+from ..adaptorler.mlflow_kayit import mlflow_var
+from ..cekirdek import on_denetim, veri_yaml
+from ..cekirdek.egitim_plani import (CESITLENDIRME, GOREVLER, HAZIR_AYARLAR,
+                                     addan_gorev, skor_adlari, skor_sutunlari)
 
 
 # ─────────────────────────────────────────────── eğri çizimi
@@ -352,6 +59,7 @@ class EgriWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._veri = []
+        self._adlar = skor_adlari("detect")
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setStyleSheet("background:#ffffff; border:1px solid #d4dae2;")
@@ -359,8 +67,9 @@ class EgriWidget(QWidget):
     def sizeHint(self):
         return QSize(520, 230)
 
-    def temizle(self):
+    def temizle(self, gorev: str = "detect"):
         self._veri = []
+        self._adlar = skor_adlari(gorev)
         self.update()
 
     def ekle(self, d: dict):
@@ -430,9 +139,9 @@ class EgriWidget(QWidget):
         if son.get("loss") is not None:
             etiket += f"   kayıp {son['loss']:.3f}"
         if son.get("map") is not None:
-            etiket += f"   mAP50-95 {son['map']:.3f}"
+            etiket += f"   {self._adlar[0]} {son['map']:.3f}"
         if son.get("map50") is not None:
-            etiket += f"   mAP50 {son['map50']:.3f}"
+            etiket += f"   {self._adlar[1]} {son['map50']:.3f}"
         p.drawText(sol, h - 8, etiket)
 
 
@@ -470,15 +179,7 @@ def gecmis_tara(proje_dizin: str) -> list:
         if not satirlar:
             continue
 
-        def sutun(*parcalar):
-            """Adında verilen parçaları geçen ilk sütunun adını döndür."""
-            for k in satirlar[0]:
-                if all(p in k for p in parcalar):
-                    return k
-            return None
-
-        map_s = sutun("mAP50-95")
-        map50_s = sutun("mAP50") if map_s is None else sutun("mAP50(")
+        map_s, map50_s = skor_sutunlari(satirlar[0])
         egri = []
         for i, s in enumerate(satirlar):
             def sayi(anahtar):
@@ -598,6 +299,9 @@ class GecmisEgriWidget(QWidget):
 # ─────────────────────────────────────────────── ana pencere
 
 class MainWindow(QMainWindow):
+    # (araç anahtarı, {"model": …, "veri": …}) — kabuk o aracı açıp verir
+    arac_istegi = pyqtSignal(str, dict)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Eğitim — veri setinden model")
@@ -607,8 +311,11 @@ class MainWindow(QMainWindow):
         self._proje = ""
         self._gecmis = []
         self._worker = None
-        self._sizinti = None
+        self._denetim = None      # ön denetim ya da sınıf klasörü bölme
+        self._gorev = "detect"
+        self._cikti_elle = False
         self._son_best = ""
+        self._son_egitim = {}
         self._build_ui()
         self._build_menu()
 
@@ -672,10 +379,18 @@ class MainWindow(QMainWindow):
         # veri
         g0 = QGroupBox("Veri seti")
         v0 = QVBoxLayout(g0)
-        v0.addWidget(QLabel("data.yaml (Veri Denetçi ya da Labelapp çıktısı)"))
+        v0.addWidget(QLabel("data.yaml ya da sınıflandırma klasörü"))
         self.data_edit = QLineEdit()
         self.data_edit.setPlaceholderText("data.yaml seç")
-        v0.addLayout(self._path_row(self.data_edit, self._pick_data))
+        satir = self._path_row(self.data_edit, self._pick_data)
+        self.klasor_btn = QPushButton("Klasör…")
+        self.klasor_btn.setFixedWidth(76)
+        self.klasor_btn.setToolTip(
+            "Sınıflandırma için: her sınıfın görselleri kendi klasöründe\n"
+            "(saglam/, kusurlu/ …). Bölünmemişse Boxify train/val diye ayırır.")
+        self.klasor_btn.clicked.connect(self._pick_klasor)
+        satir.addWidget(self.klasor_btn)
+        v0.addLayout(satir)
         self.data_info = QLabel("—")
         self.data_info.setWordWrap(True)
         self.data_info.setStyleSheet("color:#6b7686; font-size:11px;")
@@ -715,6 +430,17 @@ class MainWindow(QMainWindow):
         # eğitim ayarları
         g2 = QGroupBox("Eğitim ayarları")
         v2 = QVBoxLayout(g2)
+        self.hazir_ayar_combo = QComboBox()
+        self.hazir_ayar_combo.addItem("Elle ayarla", None)
+        for anahtar, a in HAZIR_AYARLAR.items():
+            self.hazir_ayar_combo.addItem(a["ad"], anahtar)
+        self.hazir_ayar_combo.setFixedWidth(190)
+        self.hazir_ayar_combo.setToolTip(
+            "Model boyutunu, epoch'u ve sabrı birlikte ayarlar.\n"
+            "Kendi modelinden devam ediyorsan model değişmez.")
+        self.hazir_ayar_combo.activated.connect(self._hazir_ayar_uygula)
+        v2.addLayout(self._row("Hazır ayar", self.hazir_ayar_combo))
+
         self.epochs_spin = QSpinBox()
         self.epochs_spin.setRange(1, 5000)
         self.epochs_spin.setValue(100)
@@ -767,6 +493,15 @@ class MainWindow(QMainWindow):
         # ileri ayarlar
         g3 = QGroupBox("İleri ayarlar")
         v3 = QVBoxLayout(g3)
+        self.cesit_combo = QComboBox()
+        for anahtar, (ad, _ayar) in CESITLENDIRME.items():
+            self.cesit_combo.addItem(ad, anahtar)
+        self.cesit_combo.setFixedWidth(210)
+        self.cesit_combo.setToolTip(
+            "Eğitimde görseller rastgele aynalanır. Üzerinde yazı olan ya da\n"
+            "sağı/solu farklı anlama gelen nesnede bu yanlış öğretir; kapat.")
+        v3.addLayout(self._row("Veri çeşitlendirme", self.cesit_combo))
+
         self.optim_combo = QComboBox()
         self.optim_combo.addItems(["auto", "SGD", "Adam", "AdamW", "RMSProp"])
         self.optim_combo.setFixedWidth(110)
@@ -862,6 +597,22 @@ class MainWindow(QMainWindow):
         h.addWidget(self.copy_btn)
         sv.addLayout(h)
 
+        # Çıkan modeli elle arayıp seçmeden sıradaki araca ver
+        h3 = QHBoxLayout()
+        h3.setSpacing(6)
+        self.sonraki_btnler = {}
+        for anahtar, metin in (("hata_analizi", "Hata Analizi"),
+                               ("dogruluk_kiyasi", "Kıyasla"),
+                               ("model_export", "Export")):
+            b = QPushButton(metin)
+            b.setEnabled(False)
+            b.setToolTip("Eğitilen modeli bu araçta aç")
+            b.clicked.connect(lambda _=False, a=anahtar: self.arac_istegi.emit(
+                a, {"model": self._son_best, "veri": self._son_egitim["veri"]}))
+            h3.addWidget(b)
+            self.sonraki_btnler[anahtar] = b
+        sv.addLayout(h3)
+
         self.start_btn = QPushButton("▶  Eğitimi Başlat")
         self.start_btn.setMinimumHeight(38)
         self.start_btn.setStyleSheet(
@@ -943,7 +694,7 @@ class MainWindow(QMainWindow):
 
         self.gecmis_tablo = QTableWidget(0, 5)
         self.gecmis_tablo.setHorizontalHeaderLabels(
-            ["Tur", "Tarih", "Epoch", "En iyi mAP50-95", "Başlangıç"])
+            ["Tur", "Tarih", "Epoch", "En iyi skor", "Başlangıç"])
         self.gecmis_tablo.setSelectionBehavior(QTableWidget.SelectRows)
         self.gecmis_tablo.setSelectionMode(QTableWidget.ExtendedSelection)
         self.gecmis_tablo.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -1087,23 +838,101 @@ class MainWindow(QMainWindow):
             "YAML (*.yaml *.yml)")
         if not p:
             return
+        self._veri_ayarla(p)
+
+    def _veri_ayarla(self, p: str):
         self._data_yaml = p
         self.data_edit.setText(p)
         self.data_edit.setToolTip(p)
         self.data_edit.setCursorPosition(0)
-        self._oku_data(p)
+        if os.path.isdir(p):
+            self._oku_klasor(p)
+        else:
+            self._oku_data(p)
+        # Her veri setinin turları kendi yanında; elle seçilen klasöre dokunma
+        if not self._cikti_elle:
+            self._proje = os.path.join(os.path.dirname(os.path.abspath(p)), "runs")
+            self.out_edit.setText(self._proje)
+            self.out_edit.setCursorPosition(0)
+        self._gecmisi_tazele()
+
+    def _pick_klasor(self):
+        d = QFileDialog.getExistingDirectory(self, "Sınıflandırma klasörü", "")
+        if not d or self._denetim or self._worker:
+            return
+        duzen = on_denetim.siniflandirma_duzeni(d)
+        if duzen == "bolunmus":
+            self._siniflandirma_sec(d)
+        elif duzen == "duz":
+            hedef = d.rstrip("/" + os.sep) + "_bolunmus"
+            n = 2
+            while os.path.exists(hedef):
+                hedef = f"{d.rstrip('/' + os.sep)}_bolunmus_{n}"
+                n += 1
+            if QMessageBox.question(
+                    self, "Klasör bölünmemiş",
+                    f"Sınıf klasörleri bulundu ama train/val ayrımı yok. Görseller "
+                    f"%80 train, %20 val olarak kopyalansın mı? Birbirine çok benzeyen "
+                    f"kareler aynı tarafta kalır.\n\n{hedef}",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes) == QMessageBox.Yes:
+                self._sinif_bol(d, hedef)
+        else:
+            QMessageBox.warning(
+                self, "Klasör tanınmadı",
+                "Her sınıfın görselleri kendi klasöründe olmalı; en az iki sınıf "
+                "klasörü gerekir (ör. saglam/ ve kusurlu/).")
+
+    def _sinif_bol(self, kaynak: str, hedef: str):
+        self._is_basladi("Sınıf klasörleri train/val olarak bölünüyor…")
+        self._denetim = SinifBolIscisi(kaynak, hedef)
+        self._denetim.progress.connect(self._yuzde)
+        self._denetim.done.connect(self._sinif_bolundu)
+        self._denetim.finished.connect(lambda: setattr(self, "_denetim", None))
+        self._denetim.start()
+
+    def _sinif_bolundu(self, klasor: str, hata: str):
+        self._is_bitti()
+        if klasor:
+            self._siniflandirma_sec(klasor)
+        else:
+            self._log(hata)
+            self.status.showMessage(hata)
+
+    def _siniflandirma_sec(self, d: str):
+        """Klasörü seç, hazır ağırlığı da sınıflandırma sürümüne çevir."""
+        self._veri_ayarla(d)
+        ad = self.hazir_combo.model_adi()
+        if addan_gorev(ad) != "classify":
+            self.hazir_combo.set_model(re.sub(r"(-\w+)?\.pt$", "-cls.pt", ad))
+        if self.imgsz_spin.value() == 640:
+            self.imgsz_spin.setValue(224)      # hazır -cls ağırlıkların boyutu
+
+    def _oku_klasor(self, d: str):
+        train = on_denetim.siniflandirma_bolumu(d, "train")
+        val = on_denetim.siniflandirma_bolumu(d, "val")
+        self.data_info.setText(
+            f"sınıflandırma  |  {len(train)} sınıf  |  "
+            f"train: {sum(map(len, train.values()))}  |  "
+            f"val: {sum(map(len, val.values()))}")
+
+    def _hazir_ayar_uygula(self, _i):
+        a = HAZIR_AYARLAR.get(self.hazir_ayar_combo.currentData())
+        if not a:
+            return
+        self.epochs_spin.setValue(a["epochs"])
+        self.patience_spin.setValue(a["patience"])
+        if not self.kendi_chk.isChecked():
+            ek = {"classify": "-cls", "segment": "-seg", "pose": "-pose",
+                  "obb": "-obb"}.get(addan_gorev(self.hazir_combo.model_adi()), "")
+            self.hazir_combo.set_model(f"yolo11{a['boy']}{ek}.pt")
 
     def _oku_data(self, p: str):
-        try:
-            import yaml
-            with open(p, "r", encoding="utf-8") as f:
-                cfg = yaml.safe_load(f) or {}
-        except Exception as e:
-            self.data_info.setText(f"Okunamadı: {e}")
+        cfg = veri_yaml.oku(p)
+        if not cfg:
+            self.data_info.setText("Okunamadı: data.yaml boş ya da bozuk")
             return
-        adlar = cfg.get("names")
-        if isinstance(adlar, dict):
-            adlar = [adlar[k] for k in sorted(adlar)]
+        adlar = list(veri_yaml.siniflar(p).values())
         n = len(adlar) if adlar else cfg.get("nc", 0)
         parcalar = [f"{n} sınıf"]
         if adlar:
@@ -1115,11 +944,6 @@ class MainWindow(QMainWindow):
             if cfg.get(k):
                 parcalar.append(f"{k}: {cfg[k]}")
         self.data_info.setText("  |  ".join(parcalar))
-        if not self.out_edit.text():
-            self._proje = os.path.join(os.path.dirname(os.path.abspath(p)), "runs")
-            self.out_edit.setText(self._proje)
-            self.out_edit.setCursorPosition(0)
-        self._gecmisi_tazele()
 
     def _on_kendi_toggled(self, on: bool):
         self.model_edit.setEnabled(on)
@@ -1142,6 +966,7 @@ class MainWindow(QMainWindow):
         if not d:
             return
         self._proje = d
+        self._cikti_elle = True
         self.out_edit.setText(d)
         self.out_edit.setCursorPosition(0)
         self._gecmisi_tazele()
@@ -1160,10 +985,10 @@ class MainWindow(QMainWindow):
     _son_calisma = ""
 
     def _start(self):
-        if self._worker or self._sizinti:
+        if self._worker or self._denetim:
             return
         if not self._data_yaml or not os.path.exists(self._data_yaml):
-            QMessageBox.warning(self, "Veri yok", "Önce bir data.yaml seç.")
+            QMessageBox.warning(self, "Veri yok", "Önce bir data.yaml ya da sınıflandırma klasörü seç.")
             return
         if self.kendi_chk.isChecked():
             if not self._baslangic or not os.path.exists(self._baslangic):
@@ -1179,78 +1004,86 @@ class MainWindow(QMainWindow):
             return
         self._proje = proje
 
-        if self.leak_chk.isChecked():
-            self._sizinti_baslat()
-        else:
-            self._egitimi_baslat()
+        self._denetimi_baslat()
 
-    def _sizinti_baslat(self):
-        self.status.showMessage("Sızıntı denetimi: train ve val aynı kareleri paylaşıyor mu?")
-        self._log("── sızıntı denetimi ──")
+    def _baslangic_agirligi(self) -> str:
+        return (self._baslangic if self.kendi_chk.isChecked()
+                else self.hazir_combo.model_adi())
+
+    def _is_basladi(self, mesaj: str):
+        self.status.showMessage(mesaj)
         self.progress.setVisible(True)
         self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setFormat("%p%")
         self.start_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
-        self._sizinti = SizintiIscisi(self._data_yaml)
-        self._sizinti.log.connect(self._log)
-        self._sizinti.progress.connect(
-            lambda d, t: self.progress.setValue(int(100 * d / max(1, t))))
-        self._sizinti.done.connect(self._sizinti_bitti)
-        self._sizinti.finished.connect(lambda: setattr(self, "_sizinti", None))
-        self._sizinti.start()
 
-    def _sizinti_bitti(self, r: dict):
+    def _is_bitti(self):
         self.progress.setVisible(False)
         self.start_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
 
+    def _yuzde(self, yapilan: int, toplam: int):
+        self.progress.setValue(int(100 * yapilan / max(1, toplam)))
+
+    def _denetimi_baslat(self):
+        self._is_basladi("Veri denetleniyor…")
+        self._log("── ön denetim ──")
+        self._denetim = DenetimIscisi(self._data_yaml, self._baslangic_agirligi(),
+                                      self.leak_chk.isChecked())
+        self._denetim.progress.connect(self._yuzde)
+        self._denetim.done.connect(self._denetim_bitti)
+        self._denetim.finished.connect(lambda: setattr(self, "_denetim", None))
+        self._denetim.start()
+
+    def _denetim_bitti(self, r: dict):
+        self._is_bitti()
         if r.get("iptal"):
             self.status.showMessage("Denetim iptal edildi.")
             return
-        if r.get("hata"):
-            if QMessageBox.question(
-                    self, "Denetim yapılamadı",
-                    f"{r['hata']}\n\nEğitime yine de devam edilsin mi?",
-                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-                return
-            self._egitimi_baslat()
+        self._gorev = r["gorev"]
+        for h in r["hatalar"]:
+            self._log("HATA — " + h)
+        for u in r["uyarilar"]:
+            self._log("UYARI — " + u)
+        if r["hatalar"]:
+            QMessageBox.critical(self, "Veri eğitime hazır değil",
+                                 "\n\n".join("• " + tr(h) for h in r["hatalar"]))
+            self.status.showMessage("Eğitim başlatılmadı; önce veriyi düzelt.")
             return
-        if r.get("uyari"):
-            self._log(r["uyari"])
-            self._egitimi_baslat()
-            return
+        self._log(f"görev: {GOREVLER.get(self._gorev, self._gorev)} — "
+                  f"train {r['train']}, val {r['val']} görsel")
 
-        sizan = r.get("sizan", 0)
-        self._log(f"train {r['train']}, val {r['val']} görsel; "
-                  f"{r.get('orneklenen', 0)} tanesi tarandı → {sizan} sızıntı grubu")
-        if not sizan:
+        sorular = ["• " + tr(u) for u in r["uyarilar"]]
+        if r.get("sizan"):
+            ornek = "\n".join(f"    {a}  ↔  {b}" for a, b in r["ornekler"])
+            self._log(f"{r['orneklenen']} görsel tarandı → {r['sizan']} sızıntı grubu")
+            sorular.append(
+                "• " + tr(
+                    f"{r['sizan']} grup hem train hem val tarafında: doğrulama kümesi, "
+                    "modelin eğitimde gördüğü karelerin neredeyse aynısını içeriyor. "
+                    "Çıkacak skor gerçekte olduğundan yüksek olur.")
+                + f"\n{ornek}\n"
+                + tr("  Çözüm: Veri Denetçi'de 'Yakın-kopya grubu' ile yeniden böl."))
+        elif r.get("sizan") == 0:
             self._log("Sızıntı yok — train ve val ayrı sahnelerden.")
-            self._egitimi_baslat()
-            return
 
-        ornek = "\n".join(f"    {a}  ↔  {b}" for a, b in r.get("ornekler", []))
-        cevap = QMessageBox.question(
-            self, "Sızıntı bulundu",
-            f"{sizan} grup hem train hem val tarafında görünüyor — yani doğrulama "
-            f"kümesi, modelin eğitimde gördüğü karelerin neredeyse aynısını "
-            f"içeriyor.\n\nBu hâliyle çıkacak mAP gerçekte olduğundan yüksek olur.\n\n"
-            f"Örnekler:\n{ornek}\n\n"
-            f"Önerilen: Veri Denetçi'de 'Yakın-kopya grubu' ile yeniden böl.\n\n"
-            f"Yine de eğitilsin mi?",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if cevap == QMessageBox.Yes:
-            self._log("Sızıntıya rağmen devam edildi — skorları buna göre oku.")
-            self._egitimi_baslat()
-        else:
-            self.status.showMessage("Eğitim başlatılmadı; önce bölmeyi düzelt.")
+        if sorular and QMessageBox.question(
+                self, "Veride dikkat edilecekler",
+                "\n\n".join(sorular) + "\n\n" + tr("Yine de eğitilsin mi?"),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self.status.showMessage("Eğitim başlatılmadı; önce veriyi düzelt.")
+            return
+        self._egitimi_baslat()
 
     def _egitimi_baslat(self):
-        baslangic = (self._baslangic if self.kendi_chk.isChecked()
-                     else self.hazir_combo.model_adi())
-        ad = time.strftime("egitim_%Y%m%d_%H%M")
+        # Saniye de yazılır: aynı dakikada başlayan iki tur birbirini ezmesin
+        ad = time.strftime("egitim_%Y%m%d_%H%M%S")
         cfg = {
             "data": self._data_yaml,
-            "baslangic": baslangic,
+            "baslangic": self._baslangic_agirligi(),
+            "cesitlendirme": self.cesit_combo.currentData(),
             "epochs": self.epochs_spin.value(),
             "batch": self.batch_spin.value(),
             "imgsz": self.imgsz_spin.value(),
@@ -1268,7 +1101,7 @@ class MainWindow(QMainWindow):
             "proje": self._proje,
             "ad": ad,
         }
-        self.egri.temizle()
+        self.egri.temizle(self._gorev)
         self.progress.setVisible(True)
         self.progress.setRange(0, cfg["epochs"])
         self.progress.setValue(0)
@@ -1279,6 +1112,7 @@ class MainWindow(QMainWindow):
         self.status.showMessage("Eğitim sürüyor…")
         self._log(f"── eğitim: {ad} ──")
 
+        self._son_egitim = {"veri": cfg["data"]}
         self._worker = EgitimIscisi(cfg)
         self._worker.log.connect(self._log)
         self._worker.epoch.connect(self._on_epoch)
@@ -1288,8 +1122,8 @@ class MainWindow(QMainWindow):
         self._worker.start()
 
     def _cancel(self):
-        if self._sizinti:
-            self._sizinti.iptal()
+        if self._denetim:
+            self._denetim.iptal()
             return
         if self._worker:
             self._worker.iptal()
@@ -1305,9 +1139,9 @@ class MainWindow(QMainWindow):
         if d.get("loss") is not None:
             parcalar.append(f"kayıp {d['loss']:.4f}")
         if d.get("map50") is not None:
-            parcalar.append(f"mAP50 {d['map50']:.4f}")
+            parcalar.append(f"{skor_adlari(self._gorev)[1]} {d['map50']:.4f}")
         if d.get("map") is not None:
-            parcalar.append(f"mAP50-95 {d['map']:.4f}")
+            parcalar.append(f"{skor_adlari(self._gorev)[0]} {d['map']:.4f}")
         self._log("  ".join(parcalar))
         self.status.showMessage("  ".join(parcalar))
 
@@ -1321,6 +1155,10 @@ class MainWindow(QMainWindow):
         self._son_calisma = r.get("dizin", "")
         self.open_btn.setEnabled(bool(self._son_calisma))
         self.copy_btn.setEnabled(bool(self._son_best))
+        for anahtar, b in self.sonraki_btnler.items():
+            # Hata Analizi ile Doğruluk Kıyası kutu karşılaştırır
+            b.setEnabled(bool(self._son_best) and (
+                anahtar == "model_export" or self._gorev == "detect"))
         # Biten tur geçmişte hemen görünsün — asıl soru "bu tur öncekinden iyi mi"
         self._gecmisi_tazele()
 
@@ -1338,13 +1176,15 @@ class MainWindow(QMainWindow):
             en_iyi = max((d for d in self.egri._veri if d.get("map") is not None),
                          key=lambda d: d["map"], default=None)
             sat += ["", "── son epoch ──"]
-            for etiket, anahtar in (("kayıp", "loss"), ("mAP50", "map50"),
-                                    ("mAP50-95", "map")):
+            ana, ikinci = skor_adlari(self._gorev)
+            for etiket, anahtar in (("kayıp", "loss"), (ikinci, "map50"),
+                                    (ana, "map")):
                 if son.get(anahtar) is not None:
-                    sat.append(f"{etiket:<12s} : {son[anahtar]:.4f}")
+                    sat.append(f"{etiket:<16s} : {son[anahtar]:.4f}")
             if en_iyi is not None:
-                sat.append(f"en iyi mAP50-95 : {en_iyi['map']:.4f} "
+                sat.append(f"en iyi {ana} : {en_iyi['map']:.4f} "
                            f"(epoch {en_iyi['epoch']})")
+        sat += self._sinif_tablosu(r)
 
         sat += ["", "── sırada ne var ──",
                 "1. best.pt'yi Hata Analizi'ne ver: model nerede yanılıyor?",
@@ -1359,6 +1199,38 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(0)
         self.status.showMessage(
             f"Eğitim {'iptal edildi' if r.get('iptal') else 'bitti'} — {dk:.1f} dk")
+
+    def _sinif_tablosu(self, r: dict) -> list:
+        """Sınıf bazında sonuç, en zayıftan iyiye; varsa test bölümü skoru."""
+        sat = []
+        ana, ikinci = skor_adlari(self._gorev)
+        if r.get("test"):
+            sat += ["", "── test bölümü (modelin hiç görmediği) ──",
+                    f"{ana:<16s} : {r['test']['map']:.4f}",
+                    f"{ikinci:<16s} : {r['test']['map50']:.4f}"]
+        satirlar = [s for s in r.get("siniflar") or [] if "mAP50-95" in s]
+        if len(satirlar) > 1:
+            satirlar.sort(key=lambda s: s["mAP50-95"])
+            sat += ["", "── sınıf bazında kutu skoru (en zayıf üstte) ──",
+                    f"{'sınıf':<22s}{'örnek':>7s}{'kesinlik':>10s}{'duyarlılık':>12s}"
+                    f"{'mAP50-95':>10s}"]
+            for s in satirlar:
+                sat.append(f"{str(s['Class'])[:21]:<22s}{s['Instances']:>7d}"
+                           f"{s['Box-P']:>10.3f}{s['Box-R']:>12.3f}"
+                           f"{s['mAP50-95']:>10.3f}")
+            # Sınıflar birbirine yakınsa "en zayıf" demek yanıltır
+            ortalama = sum(s["mAP50-95"] for s in satirlar) / len(satirlar)
+            if satirlar[0]["mAP50-95"] < 0.8 * ortalama:
+                sat.append(f"Önce '{satirlar[0]['Class']}' için örnek topla.")
+        return sat
+
+    # ── başka araçtan gelen
+    def disaridan_al(self, veri: dict):
+        if self._worker or self._denetim:
+            self.status.showMessage("Eğitim sürüyor; veri seti değiştirilmedi.")
+            return
+        if veri.get("veri"):
+            self._veri_ayarla(veri["veri"])
 
     def _on_worker_finished(self):
         self._worker = None
@@ -1379,9 +1251,9 @@ class MainWindow(QMainWindow):
                 return
             self._worker.iptal()
             self._worker.wait(15000)
-        if self._sizinti is not None and self._sizinti.isRunning():
-            self._sizinti.iptal()
-            self._sizinti.wait(5000)
+        if self._denetim is not None and self._denetim.isRunning():
+            self._denetim.iptal()
+            self._denetim.wait(5000)
         olay.accept()
 
 
