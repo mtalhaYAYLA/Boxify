@@ -33,39 +33,21 @@ import sys
 import xml.etree.ElementTree as ET
 
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
     QLabel, QFileDialog, QGroupBox, QMessageBox, QLineEdit, QComboBox,
     QProgressBar, QCheckBox, QTextEdit, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QRadioButton, QButtonGroup
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
 
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
+from ..adaptorler.gorsel import boyut as gorsel_boyutu
+from ..cekirdek import etiket, veri_yaml
+from ..cekirdek.dosya import AdUretici, govde, ic_ice_mi
 
 ATLA = "(atla — bu sınıfı alma)"
 
 
 # ─────────────────────────────────────────────── biçim okuyucular
-
-def gorsel_boyutu(yol: str):
-    """(genişlik, yükseklik) — okunamazsa (0, 0)."""
-    try:
-        import cv2
-        import numpy as np
-        im = cv2.imdecode(np.fromfile(yol, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if im is not None:
-            return im.shape[1], im.shape[0]
-    except Exception:
-        pass
-    try:
-        from PyQt5.QtGui import QImageReader
-        sz = QImageReader(yol).size()
-        if sz.isValid():
-            return sz.width(), sz.height()
-    except Exception:
-        pass
-    return 0, 0
-
 
 def coco_oku(json_yolu: str, gorsel_kok: str) -> dict:
     """COCO JSON → {"siniflar": {id: ad}, "kayitlar": [...], "hata": str}
@@ -239,6 +221,8 @@ class AktarIscisi(QThread):
                  "gecersiz": 0, "kirpilan": 0, "gorsel_yok": 0, "bos_atlanan": 0}
         sinif_sayim = {ad: 0 for ad in hedef}
         toplam = len(kayitlar)
+        mevcut = {govde(f).lower() for d in (img_out, lbl_out) for f in os.listdir(d)}
+        adlar = AdUretici(lambda ad: ad.lower() in mevcut)
 
         for i, kayit in enumerate(kayitlar):
             if self._iptal:
@@ -286,7 +270,7 @@ class AktarIscisi(QThread):
                 if not (0 < nw <= 1 and 0 < nh <= 1):
                     sayac["gecersiz"] += 1
                     continue
-                satirlar.append(f"{yeni} {cx:.6f} {cy:.6f} {nw:.6f} {nh:.6f}")
+                satirlar.append(etiket.satir_yaz(yeni, cx, cy, nw, nh))
                 sinif_sayim[hedef[yeni]] += 1
                 sayac["kutu"] += 1
 
@@ -294,23 +278,14 @@ class AktarIscisi(QThread):
                 sayac["bos_atlanan"] += 1
                 continue
 
-            ad = os.path.basename(gorsel)
-            hedef_img = os.path.join(img_out, ad)
-            kok_ad, uzanti = os.path.splitext(hedef_img)
-            n = 1
-            while os.path.exists(hedef_img):
-                hedef_img = f"{kok_ad}__{n}{uzanti}"
-                n += 1
+            ad = adlar.al(govde(gorsel))
+            hedef_img = os.path.join(img_out, ad + os.path.splitext(gorsel)[1])
             try:
                 if kopyala:
                     shutil.copy2(gorsel, hedef_img)
                 else:
                     os.symlink(os.path.abspath(gorsel), hedef_img)
-                with open(os.path.join(
-                        lbl_out,
-                        os.path.splitext(os.path.basename(hedef_img))[0] + ".txt"),
-                        "w", encoding="utf-8") as f:
-                    f.write("\n".join(satirlar) + ("\n" if satirlar else ""))
+                etiket.yaz(os.path.join(lbl_out, ad + ".txt"), satirlar)
             except OSError as e:
                 self.log.emit(f"HATA — {ad}: {e}")
                 sayac["gecersiz"] += 1
@@ -321,14 +296,7 @@ class AktarIscisi(QThread):
 
         yaml_yolu = os.path.join(out, "data.yaml")
         try:
-            with open(yaml_yolu, "w", encoding="utf-8") as f:
-                f.write(f"path: {os.path.abspath(out)}\n")
-                f.write("train: images\nval: images\n")
-                f.write(f"nc: {len(hedef)}\nnames:\n")
-                for i, ad in enumerate(hedef):
-                    f.write(f"  {i}: {ad}\n")
-            with open(os.path.join(out, "classes.txt"), "w", encoding="utf-8") as f:
-                f.write("\n".join(hedef) + "\n")
+            veri_yaml.yaz(yaml_yolu, hedef, sinif_dosyasi=True)
         except OSError as e:
             self.log.emit(f"HATA — data.yaml yazılamadı: {e}")
 
@@ -613,16 +581,11 @@ class IceAktarDialog(QDialog):
             QMessageBox.warning(self, "Klasör yok", "Çıktı klasörünü seç.")
             return
         gorsel_kok = self.gorsel_edit.text().strip()
-        # Eşitliği de yakala: sadece startswith(kok + os.sep) bakmak, çıktının
-        # kaynağın TAM KENDİSİ olduğu durumu kaçırıyordu — o zaman kaynak
-        # klasörün içine images/ ve labels/ yazılıp veri iç içe geçiyordu.
-        if gorsel_kok:
-            a, b = os.path.abspath(out), os.path.abspath(gorsel_kok)
-            if a == b or a.startswith(b + os.sep):
-                QMessageBox.warning(
-                    self, "Geçersiz klasör",
-                    "Çıktı klasörü kaynak görsellerin kendisi ya da içinde olamaz.")
-                return
+        if gorsel_kok and ic_ice_mi(out, gorsel_kok):
+            QMessageBox.warning(
+                self, "Geçersiz klasör",
+                "Çıktı klasörü kaynak görsellerin kendisi ya da içinde olamaz.")
+            return
         esleme = self._eslemeyi_topla()
         if not any(v is not None for v in esleme.values()):
             QMessageBox.warning(self, "Hiç sınıf seçilmedi",

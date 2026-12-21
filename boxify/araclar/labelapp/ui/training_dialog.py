@@ -4,9 +4,8 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                               QProgressBar, QLabel, QFileDialog, QGroupBox,
                               QCheckBox)
 from PyQt5.QtGui import QFont
-from PyQt5.QtCore import Qt
-from ..core.trainer import TrainerThread
-from ...model_secici import ModelSecici
+from .egitim_iscisi import TrainerThread
+from ...ortak.model_secici import ModelSecici
 
 # Model listesi burada tutulmuyor: aynı soru Eğitim aracında da soruluyordu
 # ve iki ayrı elle yazılmış liste vardı — biri güncellenince diğeri eskiyor,

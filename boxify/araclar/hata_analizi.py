@@ -21,14 +21,20 @@ from PyQt5.QtWidgets import (
     QAbstractItemView, QInputDialog
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QRectF, QLineF
-from PyQt5.QtGui import QImage, QPainter, QPen, QColor, QFont
+from PyQt5.QtGui import QPainter, QPen, QColor, QFont
 
-from ..tema import STYLE, renk  # ortak açık tema — bkz. boxify/tema.py
-from .mlflow_kayit import onay_kutusu, kaydet as mlflow_kaydet
-from . import roi as roi_modulu
-from .model_bilgi import SinifYukleyici, sinif_ozeti, cihaz_combo_doldur
+from ..tema import renk
+from .ortak.gorsel_qt import qimage_oku
+from .ortak.mlflow_kutusu import onay_kutusu
+from .ortak.model_bilgi import SinifYukleyici, sinif_ozeti, cihaz_combo_doldur
+from ..adaptorler import gorsel, motor_ac
+from ..adaptorler.mlflow_kayit import kaydet as mlflow_kaydet
+from ..cekirdek import Kare, etiket, veri_yaml
+from ..cekirdek import roi as roi_modulu
+from ..cekirdek.dosya import egitim_etiketi, etiket_bul, gorselleri_listele
+from ..cekirdek.geometri import eslestir, yolo_xyxy
+from ..cekirdek.metin import cubuk
 
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 
 # Hata türü renkleri — kırmızı-yeşil ayrımına dayanmaz, ayrıca çizgi deseni farklı
 COL_TP = "#2e6da4"      # doğru tespit        — düz mavi
@@ -38,105 +44,13 @@ COL_CONF = "#b39ddb"    # sınıf karışıklığı   — düz mor
 COL_GT = "#9e9e9e"      # referans etiket     — ince kesikli gri
 
 
-# ─────────────────────────────────────────────── yardımcılar
-
-def list_images(folder: str) -> list:
-    out = []
-    for root, _d, files in os.walk(folder):
-        for f in files:
-            if f.lower().endswith(IMG_EXTS):
-                out.append(os.path.join(root, f))
-    return sorted(out)
-
-
-def read_gt(path: str) -> list:
-    """YOLO txt → [(cls, x, y, w, h)] normalize. Bozuk satırları atlar."""
-    boxes = []
-    if not path or not os.path.exists(path):
-        return boxes
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                p = line.split()
-                if len(p) < 5:
-                    continue
-                try:
-                    c = int(float(p[0]))
-                    x, y, w, h = (float(v) for v in p[1:5])
-                except ValueError:
-                    continue
-                if w > 0 and h > 0:
-                    boxes.append((c, x, y, w, h))
-    except OSError:
-        pass
-    return boxes
-
-
-def xywhn_to_xyxy(box, W: int, H: int):
-    _c, x, y, w, h = box
-    return ((x - w / 2) * W, (y - h / 2) * H, (x + w / 2) * W, (y + h / 2) * H)
-
-
-def iou(a, b) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    if inter <= 0:
-        return 0.0
-    ua = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
-    return inter / ua if ua > 0 else 0.0
-
-
-def match_boxes(gt_px: list, pred_px: list, iou_thr: float):
-    """Sınıftan bağımsız IoU eşleştirme (sınıf karışıklığını görebilmek için).
-
-    gt_px  : [(cls, x1,y1,x2,y2)]
-    pred_px: [(cls, conf, x1,y1,x2,y2)]  güvene göre azalan sıralı
-    → (tahmin sonuçları, eşleşmeyen gt indeksleri)
-      sonuç: ("tp"|"conf"|"fp", gt_index|None, iou)
-    """
-    used = set()
-    results = []
-    for p in pred_px:
-        best_i, best_v = -1, 0.0
-        for gi, g in enumerate(gt_px):
-            if gi in used:
-                continue
-            v = iou(p[2:], g[1:])
-            if v > best_v:
-                best_i, best_v = gi, v
-        if best_v >= iou_thr and best_i >= 0:
-            used.add(best_i)
-            kind = "tp" if gt_px[best_i][0] == p[0] else "conf"
-            results.append((kind, best_i, best_v))
-        else:
-            results.append(("fp", None, best_v))
-    fns = [gi for gi in range(len(gt_px)) if gi not in used]
-    return results, fns
-
-
-def bar(n, maxn, width=18) -> str:
-    filled = int(round(width * n / max(1, maxn)))
-    return "█" * filled + "·" * (width - filled)
-
-
-def find_label(img_path: str, img_dir: str, lbl_dir: str) -> str:
-    """Görselin etiketini bul: aynı köke göre alt klasör yapısını da dener."""
-    stem = os.path.splitext(os.path.basename(img_path))[0]
-    direct = os.path.join(lbl_dir, stem + ".txt")
-    if os.path.exists(direct):
-        return direct
-    try:
-        rel = os.path.relpath(os.path.dirname(img_path), img_dir)
-        nested = os.path.join(lbl_dir, rel, stem + ".txt")
-        if os.path.exists(nested):
-            return nested
-    except ValueError:
-        pass
-    return ""
+def _tespit_et(motor, yol: str):
+    """Dosyayı oku, motoru çalıştır → (kare, tespitler)"""
+    goruntu = gorsel.oku(yol)
+    if goruntu is None:
+        raise OSError("görsel okunamadı")
+    kare = Kare(goruntu=goruntu, kaynak=yol)
+    return kare, motor.calistir(kare)
 
 
 # ─────────────────────────────────────────────── değerlendirme işçisi
@@ -158,13 +72,11 @@ class EvalWorker(QThread):
     def run(self):
         cfg = self.cfg
         try:
-            from ultralytics import YOLO
-        except Exception as e:
-            self.failed.emit(f"ultralytics içe aktarılamadı:\n{e}")
-            return
-        try:
-            model = YOLO(cfg["model_path"])
-            names = dict(model.names)
+            motor = motor_ac(cfg["model_path"], conf=cfg["conf"], iou=cfg["iou_nms"],
+                             imgsz=cfg["imgsz"], cihaz=cfg["device"],
+                             en_fazla=cfg["max_det"])
+            motor.yukle()
+            names = motor.adlar
         except Exception as e:
             self.failed.emit(f"Model yüklenemedi:\n{e}")
             return
@@ -175,6 +87,7 @@ class EvalWorker(QThread):
         nc = len(names)
         # karışıklık matrisi: satır = gerçek (son satır: arka plan), kolon = tahmin
         cm = [[0] * (nc + 1) for _ in range(nc + 1)]
+        bilinmeyen = {}      # modelde olmayan sınıf numarası → kutu sayısı
         items = []
         roi_poligonlari = cfg.get("roi") or []
         if roi_poligonlari:
@@ -185,39 +98,34 @@ class EvalWorker(QThread):
             if self._cancel:
                 self.log.emit("İptal edildi.")
                 break
-            lbl = find_label(img_path, cfg["img_dir"], cfg["lbl_dir"])
-            gt_n = read_gt(lbl)
+            lbl = etiket_bul(img_path, cfg["img_dir"], cfg["lbl_dir"])
+            gt_n = etiket.kutular(lbl)
 
             try:
-                res = model.predict(source=img_path, conf=cfg["conf"], iou=cfg["iou_nms"],
-                                    imgsz=cfg["imgsz"], device=cfg["device"],
-                                    max_det=cfg["max_det"], verbose=False)[0]
+                kare, tespitler = _tespit_et(motor, img_path)
             except Exception as e:
                 self.log.emit(f"HATA — {os.path.basename(img_path)}: {e}")
                 self.progress.emit(i + 1, len(images))
                 continue
 
-            H, W = res.orig_shape
-            gt_px = [(c, *xywhn_to_xyxy((c, x, y, w, h), W, H)) for c, x, y, w, h in gt_n]
+            W, H = kare.boyut
+            gt_px = [(k[0], *yolo_xyxy(k, W, H)) for k in gt_n]
             # ROI dışındaki referans kutuları da elenmeli: yalnızca tahminleri
             # elemek, dışarıdaki her gerçek nesneyi "kaçırıldı" sayardı ve
             # modeli ilgilenmediğimiz bölge yüzünden cezalandırırdı.
             if roi_poligonlari:
                 gt_px = [g for g in gt_px
                          if roi_modulu.kutu_gecerli(roi_poligonlari, g[1:], W, H)]
-            pred_px = []
-            if res.boxes is not None and len(res.boxes):
-                xyxy = res.boxes.xyxy.cpu().numpy()
-                clss = res.boxes.cls.cpu().numpy().astype(int)
-                cfs = res.boxes.conf.cpu().numpy()
-                order = cfs.argsort()[::-1]
-                for k in order:
-                    if roi_poligonlari and not roi_modulu.kutu_gecerli(
-                            roi_poligonlari, xyxy[k].tolist(), W, H):
-                        continue
-                    pred_px.append((int(clss[k]), float(cfs[k]), *xyxy[k].tolist()))
+            pred_px = [(t.sinif, t.guven, t.x1, t.y1, t.x2, t.y2)
+                       for t in sorted(tespitler, key=lambda t: -t.guven)
+                       if roi_modulu.kutu_gecerli(
+                           roi_poligonlari, (t.x1, t.y1, t.x2, t.y2), W, H)]
 
-            results, fns = match_boxes(gt_px, pred_px, cfg["iou_match"])
+            for g in gt_px:
+                if g[0] >= nc:
+                    bilinmeyen[g[0]] = bilinmeyen.get(g[0], 0) + 1
+
+            results, fns = eslestir(gt_px, pred_px, cfg["iou_match"])
 
             marks = []            # önizlemede çizilecek kutular (normalize xyxy)
             n_tp = n_fp = n_conf = 0
@@ -226,22 +134,24 @@ class EvalWorker(QThread):
                 if kind == "tp":
                     n_tp += 1
                     cm[p[0]][p[0]] += 1
-                    etiket = f"{names.get(p[0], p[0])} {p[1]:.2f}"
+                    yazi = f"{names.get(p[0], p[0])} {p[1]:.2f}"
                 elif kind == "conf":
                     n_conf += 1
                     gcls = gt_px[gi][0]
-                    cm[gcls][p[0]] += 1
-                    etiket = (f"{names.get(gcls, gcls)} → {names.get(p[0], p[0])} "
+                    if gcls < nc:
+                        cm[gcls][p[0]] += 1
+                    yazi = (f"{names.get(gcls, gcls)} → {names.get(p[0], p[0])} "
                               f"{p[1]:.2f}")
                 else:
                     n_fp += 1
                     cm[nc][p[0]] += 1
-                    etiket = f"FP {names.get(p[0], p[0])} {p[1]:.2f}"
-                marks.append({"kind": kind, "box": box_n, "text": etiket})
+                    yazi = f"FP {names.get(p[0], p[0])} {p[1]:.2f}"
+                marks.append({"kind": kind, "box": box_n, "text": yazi})
 
             for gi in fns:
                 g = gt_px[gi]
-                cm[g[0]][nc] += 1
+                if g[0] < nc:
+                    cm[g[0]][nc] += 1
                 marks.append({"kind": "fn",
                               "box": (g[1] / W, g[2] / H, g[3] / W, g[4] / H),
                               "text": f"kaçırıldı: {names.get(g[0], g[0])}"})
@@ -261,6 +171,12 @@ class EvalWorker(QThread):
             self.progress.emit(i + 1, len(images))
 
         items.sort(key=lambda d: -d["skor"])
+        if bilinmeyen:
+            self.log.emit(
+                "UYARI: etiketlerde modelin bilmediği sınıf var ("
+                + ", ".join(f"{c}: {n} kutu" for c, n in sorted(bilinmeyen.items()))
+                + "). Hata sayısına girdiler ama karışıklık matrisinde satırları "
+                  "yok; model ile veri setinin sınıf listesi aynı mı?")
         self.result.emit({"mode": "eval", "items": items, "cm": cm,
                           "names": names, "toplam": toplam, "iptal": self._cancel})
 
@@ -284,13 +200,11 @@ class ActiveWorker(QThread):
     def run(self):
         cfg = self.cfg
         try:
-            from ultralytics import YOLO
-        except Exception as e:
-            self.failed.emit(f"ultralytics içe aktarılamadı:\n{e}")
-            return
-        try:
-            model = YOLO(cfg["model_path"])
-            names = dict(model.names)
+            motor = motor_ac(cfg["model_path"], conf=cfg["conf"], iou=cfg["iou_nms"],
+                             imgsz=cfg["imgsz"], cihaz=cfg["device"],
+                             en_fazla=cfg["max_det"])
+            motor.yukle()
+            names = motor.adlar
         except Exception as e:
             self.failed.emit(f"Model yüklenemedi:\n{e}")
             return
@@ -306,30 +220,19 @@ class ActiveWorker(QThread):
                 self.log.emit("İptal edildi.")
                 break
             try:
-                res = model.predict(source=img_path, conf=cfg["conf"], iou=cfg["iou_nms"],
-                                    imgsz=cfg["imgsz"], device=cfg["device"],
-                                    max_det=cfg["max_det"], verbose=False)[0]
+                kare, tespitler = _tespit_et(motor, img_path)
             except Exception as e:
                 self.log.emit(f"HATA — {os.path.basename(img_path)}: {e}")
                 self.progress.emit(i + 1, len(images))
                 continue
 
-            H, W = res.orig_shape
-            marks, confs = [], []
-            if res.boxes is not None and len(res.boxes):
-                xyxy = res.boxes.xyxy.cpu().numpy()
-                clss = res.boxes.cls.cpu().numpy().astype(int)
-                cfs = res.boxes.conf.cpu().numpy()
-                for k in range(len(cfs)):
-                    c = float(cfs[k])
-                    confs.append(c)
-                    x1, y1, x2, y2 = xyxy[k].tolist()
-                    belirsiz = lo <= c <= hi
-                    marks.append({
-                        "kind": "conf" if belirsiz else "tp",
-                        "box": (x1 / W, y1 / H, x2 / W, y2 / H),
-                        "text": f"{names.get(int(clss[k]), clss[k])} {c:.2f}",
-                    })
+            W, H = kare.boyut
+            confs = [t.guven for t in tespitler]
+            marks = [{
+                "kind": "conf" if lo <= t.guven <= hi else "tp",
+                "box": (t.x1 / W, t.y1 / H, t.x2 / W, t.y2 / H),
+                "text": f"{t.sinif_adi} {t.guven:.2f}",
+            } for t in tespitler]
 
             band = [c for c in confs if lo <= c <= hi]
             # belirsizlik: 0.5'e yakın güvenler en bilgilendiricidir
@@ -368,7 +271,7 @@ class PreviewCanvas(QWidget):
         self.update()
 
     def show_item(self, img_path: str, marks: list, gt: list, info: str):
-        img = QImage(img_path)
+        img = qimage_oku(img_path)
         self._img = None if img.isNull() else img
         self._marks = marks
         self._gt = gt
@@ -779,13 +682,30 @@ class MainWindow(QMainWindow):
         p, _ = QFileDialog.getOpenFileName(
             self, "Model seç", self._model_path or "",
             "YOLO modeli (*.pt *.engine *.onnx);;Tüm Dosyalar (*)")
-        if not p:
-            return
+        if p:
+            self._model_ayarla(p)
+
+    def _model_ayarla(self, p: str):
         self._model_path = p
         self.model_edit.setText(p)
         self.model_edit.setToolTip(p)
         self.model_edit.setCursorPosition(0)
         self._load_class_names(p)
+
+    def disaridan_al(self, veri: dict):
+        """Başka araçtan gelen model ve veri seti (`arac_istegi`)."""
+        if self._worker:
+            self.status.showMessage("İşlem sürüyor.")
+            return
+        if veri.get("model"):
+            self._model_ayarla(veri["model"])
+        gorseller = veri_yaml.bolum_gorselleri(veri.get("veri") or "", "val")
+        if gorseller:
+            img = os.path.commonpath([os.path.dirname(g) for g in gorseller])
+            lbl = os.path.commonpath(
+                [os.path.dirname(egitim_etiketi(g)) for g in gorseller])
+            self.eval_img_edit.setText(img)
+            self.eval_lbl_edit.setText(lbl)
 
     def _load_class_names(self, path: str):
         """Sınıf adlarını arka planda oku.
@@ -880,7 +800,7 @@ class MainWindow(QMainWindow):
         if not os.path.isdir(lbl_dir):
             QMessageBox.warning(self, "Klasör yok", "Etiket klasörünü seç.")
             return
-        images = list_images(img_dir)
+        images = gorselleri_listele(img_dir)
         if not images:
             QMessageBox.warning(self, "Görsel yok", "Klasörde görsel bulunamadı.")
             return
@@ -900,7 +820,7 @@ class MainWindow(QMainWindow):
         if not os.path.isdir(pool):
             QMessageBox.warning(self, "Klasör yok", "Etiketsiz havuz klasörünü seç.")
             return
-        images = list_images(pool)
+        images = gorselleri_listele(pool)
         if not images:
             QMessageBox.warning(self, "Görsel yok", "Havuzda görsel bulunamadı.")
             return
@@ -1025,7 +945,7 @@ class MainWindow(QMainWindow):
         if row < 0 or row >= len(self._shown):
             return
         it = self._items[self._shown[row]]
-        gt = read_gt(it["lbl"]) if it.get("lbl") else []
+        gt = etiket.kutular(it["lbl"]) if it.get("lbl") else []
         self.canvas.show_item(it["img"], it["marks"], gt, os.path.basename(it["img"]))
         lines = [it["img"]]
         if self._mode == "eval":
@@ -1103,7 +1023,7 @@ class MainWindow(QMainWindow):
             mx = worst[0]["skor"]
             for it in worst:
                 L.append(f"{os.path.basename(it['img'])[:34]:<35s} "
-                         f"{bar(it['skor'], mx)} FN{it['fn']} FP{it['fp']} K{it['conf']}")
+                         f"{cubuk(it['skor'], mx)} FN{it['fn']} FP{it['fp']} K{it['conf']}")
             L.append("  → 'Seçilenleri Klasöre Kopyala' ile Labelapp'te düzelt")
         else:
             L.append("Hatalı görsel yok — bu eşikte model temiz çalışıyor.")
@@ -1126,7 +1046,7 @@ class MainWindow(QMainWindow):
              "── İlk 25 ──"]
         mx = items[0]["skor"] if items else 1
         for it in items[:25]:
-            L.append(f"{os.path.basename(it['img'])[:34]:<35s} {bar(it['skor'], mx)} "
+            L.append(f"{os.path.basename(it['img'])[:34]:<35s} {cubuk(it['skor'], mx)} "
                      f"{it['skor']:.2f}  ({it['n_band']}/{it['n_box']} belirsiz)")
         L.append("")
         L.append("→ 'İlk N Kaydı Kopyala' ile bunları ayır, oto-label ile ön etiketle, "

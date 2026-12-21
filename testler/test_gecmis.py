@@ -225,22 +225,24 @@ def acik_sozluk_yukleyici_testi(r, app):
     Gerçek ağırlık indirmeden sınanıyor: sahte ultralytics yığını YOLOWorld ve
     YOLOE yerine kayıt tutan sınıflar veriyor.
     """
-    from boxify.araclar.oto_label import LabelWorker
+    from boxify.adaptorler.cikarim import motor_ac
     import ultralytics
 
     if not hasattr(ultralytics, "YOLOWorld"):
         r.bilgi("sahte ultralytics'te YOLOWorld yok — yükleyici testi atlandı")
         return
 
-    isci = LabelWorker({})
-    model, adlar = isci._acik_sozluk_yukle("yolov8s-worldv2.pt",
-                                           ["forklift", "baret"])
+    motor = motor_ac("yolov8s-worldv2.pt", istem=["forklift", "baret"])
+    motor.yukle()
+    model, adlar = motor._model, motor.adlar
     r.kontrol(adlar == {0: "forklift", 1: "baret"},
               "istem sırayla sınıf adlarına dönüşüyor", str(adlar))
     r.kontrol(getattr(model, "verilen_siniflar", None) == ["forklift", "baret"],
               "sınıflar modele metin olarak veriliyor")
 
-    model2, _ = isci._acik_sozluk_yukle("yoloe-11s-seg.pt", ["palet"])
+    motor2 = motor_ac("yoloe-11s-seg.pt", istem=["palet"])
+    motor2.yukle()
+    model2 = motor2._model
     r.kontrol(type(model2).__name__ == "YOLOE",
               "yoloe ağırlığında YOLOE sınıfı kullanılıyor",
               type(model2).__name__)
@@ -248,7 +250,7 @@ def acik_sozluk_yukleyici_testi(r, app):
 
 def model_secici_testi(r, app):
     """Model listesi iki eğitim ekranında da aynı ve tam mı?"""
-    from boxify.araclar.model_secici import (ModelSecici, model_listesi,
+    from boxify.araclar.ortak.model_secici import (ModelSecici, model_listesi,
                                              ailelere_ayir, GOMULU_MODELLER)
 
     adlar = model_listesi()
@@ -301,8 +303,9 @@ def model_secici_testi(r, app):
 
 def mlflow_yayilim_testi(r, app):
     """Ölçüm üreten dört aracın hepsinde kayıt var mı, ve gerçekten yazıyor mu?"""
-    from boxify.araclar.mlflow_kayit import (kaydet, mlflow_var, depo_yolu,
-                                             izleme_adresi, onay_kutusu)
+    from boxify.adaptorler.mlflow_kayit import (kaydet, mlflow_var, depo_yolu,
+                                                izleme_adresi)
+    from boxify.araclar.ortak.mlflow_kutusu import onay_kutusu
 
     # 1) Kutu her araçta olmalı
     import importlib
@@ -411,7 +414,7 @@ def dayaniklilik_olcum_testi(r, app):
     tasarım kararı şu: okunamayan bir eksen GEÇTİ değil UYARI sayılıyor —
     ölçemediğini geçmiş saymak raporu olduğundan güvenli gösterir.
     """
-    from boxify.araclar import dayaniklilik as dyn
+    from boxify.adaptorler import dayaniklilik as dyn
 
     ram, takas = dyn.bellek_ornegi()
     r.kontrol(ram is not None and ram > 0,
@@ -486,7 +489,7 @@ def dayaniklilik_olcum_testi(r, app):
 
 def roi_testi(r, app):
     """İlgi alanı: geometri, kalıcılık ve Oto Label süzgeci."""
-    from boxify.araclar import roi as R
+    from boxify.cekirdek import roi as R
     from PyQt5.QtGui import QPixmap
 
     kare = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)]
@@ -528,7 +531,7 @@ def roi_testi(r, app):
 
     # Oto Label bağlantısı
     from boxify.araclar.oto_label import MainWindow
-    from boxify.araclar.roi_dialog import RoiDialog
+    from boxify.araclar.ortak.roi_dialog import RoiDialog
     w = MainWindow()
     w.show()
     r.kontrol(getattr(w, "roi_chk", None) is not None and not w.roi_chk.isChecked(),

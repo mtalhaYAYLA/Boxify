@@ -1,7 +1,20 @@
+"""Eğitimi ayrı bir Python sürecinde koşan işçi.
+
+Ayrı süreç, çünkü "Durdur" eğitimi hemen kesebilsin ve GPU belleği geri
+verilsin istiyoruz. Durdurulan eğitim o ana kadarki ağırlıkları diskte bırakır.
+"""
+
+import os
 import re
-import sys
 import subprocess
+import sys
+import time
 from PyQt5.QtCore import QThread, pyqtSignal
+
+
+# Eğitim süreci boxify paketini bulabilsin diye
+KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))))
 
 
 class TrainerThread(QThread):
@@ -24,15 +37,17 @@ class TrainerThread(QThread):
         # ve r'...' biçimi, yolunda tek tırnak olan bir klasörde (Ali'nin kayitlari)
         # üretilen betiği sözdizimi hatasına düşürüyordu.
         script = f"""
-from ultralytics import YOLO
-model = YOLO({self.model!r})
+import sys
+sys.path.insert(0, {KOK!r})
+from boxify.adaptorler import yolo_ac
+model = yolo_ac({self.model!r})
 model.train(
     data={self.yaml_path!r},
     epochs={int(self.epochs)},
     batch={int(self.batch)},
     imgsz={int(self.imgsz)},
     project={self.out_dir!r},
-    name='train',
+    name={time.strftime('egitim_%Y%m%d_%H%M%S')!r},
     exist_ok=True,
     verbose=True,
 )

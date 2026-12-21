@@ -22,6 +22,10 @@ def yolu_kur(sahte_ultralytics: bool = False):
     if KOK not in sys.path:
         sys.path.insert(0, KOK)
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # Paket import'u Qt eklenti yolunu düzeltir (ASCII dışı klasör adları için;
+    # bkz. boxify/__init__.py). Çoğu test QApplication'ı boxify'dan önce kurduğu
+    # için burada, her şeyden önce yapılmalı.
+    import boxify  # noqa: F401
 
 
 def gecici(ad: str) -> str:

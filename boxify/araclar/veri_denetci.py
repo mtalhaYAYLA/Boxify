@@ -9,12 +9,8 @@ sızıntısız (grup bazlı) train/val/test bölmesi üretir.
 Bağımlılık: PyQt5, opencv-python, numpy (ultralytics gerekmez).
 """
 import os
-import re
 import sys
-import random
 import shutil
-
-import numpy as np
 
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QSplitter, QVBoxLayout, QHBoxLayout,
@@ -24,14 +20,17 @@ from PyQt5.QtWidgets import (
     QAbstractItemView
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QRectF, QTimer
-from PyQt5.QtGui import QImage, QPainter, QPen, QColor, QFont
+from PyQt5.QtGui import QPainter, QPen, QColor, QFont
 
-from ..tema import STYLE, renk  # ortak açık tema — bkz. boxify/tema.py
-# Yakın-kopya bulma ve sızıntısız dağıtım tek yerde tutulur; Labelapp'in veri
-# seti dışa aktarımı da aynı modülü kullanır (bkz. veri_bolme.py)
-from .veri_bolme import dhash64, group_duplicates, bolumlere_dagit
-
-IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
+from ..tema import renk
+from .ortak.gorsel_qt import qimage_oku
+from ..adaptorler import gorsel
+from ..cekirdek import etiket, veri_yaml
+from ..cekirdek.bolme import bolumlere_dagit, group_duplicates
+from ..cekirdek.dosya import (AdUretici, ETIKET_OLMAYAN, etiket_bul, govde,
+                              gorselleri_listele, klasorleri_tahmin,
+                              on_ekli_govde)
+from ..cekirdek.metin import cubuk
 
 # Kutu renkleri: kırmızı-yeşil ayrımına dayanmaz (mavi / sarı / mor / camgöbeği).
 # 6'dan fazla sınıfta aynı renkler kesikli çizgiyle tekrar eder.
@@ -42,139 +41,6 @@ MARK_ERR = "!"      # bozuk — düzeltilmeli
 MARK_WARN = "?"     # şüpheli
 MARK_NOLBL = "○"    # etiketsiz
 MARK_DUP = "»"      # yakın-kopya (temsilci değil)
-
-
-# ─────────────────────────────────────────────── yardımcılar
-
-def list_images(folder: str) -> list:
-    out = []
-    for root, _dirs, files in os.walk(folder):
-        for f in files:
-            if f.lower().endswith(IMG_EXTS):
-                out.append(os.path.join(root, f))
-    return sorted(out)
-
-
-def detect_dirs(root: str):
-    """Kökten images/ ve labels/ klasörlerini tahmin et."""
-    cand_img = [os.path.join(root, n) for n in ("images", "image", "img", "fotolar")]
-    cand_lbl = [os.path.join(root, n) for n in ("labels", "label", "etiketler")]
-    img = next((p for p in cand_img if os.path.isdir(p)), root)
-    lbl = next((p for p in cand_lbl if os.path.isdir(p)), root)
-    return img, lbl
-
-
-def load_class_names(*folders) -> dict:
-    """data.yaml veya classes.txt içinden sınıf adlarını oku (elle ayrıştırma)."""
-    for folder in folders:
-        if not folder or not os.path.isdir(folder):
-            continue
-        for parent in (folder, os.path.dirname(folder.rstrip(os.sep))):
-            y = os.path.join(parent, "data.yaml")
-            if os.path.exists(y):
-                names = _parse_yaml_names(y)
-                if names:
-                    return names
-            c = os.path.join(parent, "classes.txt")
-            if os.path.exists(c):
-                try:
-                    with open(c, encoding="utf-8") as f:
-                        lines = [ln.strip() for ln in f if ln.strip()]
-                    if lines:
-                        return {i: n for i, n in enumerate(lines)}
-                except OSError:
-                    pass
-    return {}
-
-
-def _parse_yaml_names(path: str) -> dict:
-    """'names:' bloğunu okur: hem 'names: [a, b]' hem '  0: a' biçimini destekler."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except OSError:
-        return {}
-    names = {}
-    in_block = False
-    for raw in lines:
-        line = raw.rstrip()
-        if not in_block:
-            m = re.match(r"^names:\s*\[(.*)\]\s*$", line)
-            if m:                                     # tek satır liste
-                parts = [p.strip().strip("'\"") for p in m.group(1).split(",")]
-                return {i: p for i, p in enumerate(parts) if p}
-            if re.match(r"^names:\s*$", line):
-                in_block = True
-            continue
-        if not line.startswith((" ", "\t", "-")):     # blok bitti
-            break
-        m = re.match(r"^\s*(\d+)\s*:\s*(.+?)\s*$", line)
-        if m:
-            names[int(m.group(1))] = m.group(2).strip().strip("'\"")
-            continue
-        m = re.match(r"^\s*-\s*(.+?)\s*$", line)      # sıralı liste
-        if m:
-            names[len(names)] = m.group(1).strip().strip("'\"")
-    return names
-
-
-def parse_label_file(path: str, nc: int, min_area: float):
-    """Etiket dosyasını oku. → (kutular, hatalar, uyarılar)
-
-    Kutu: (cls, x, y, w, h) — normalize (0-1) merkez + genişlik/yükseklik.
-    """
-    boxes, errors, warns = [], [], []
-    try:
-        with open(path, encoding="utf-8") as f:
-            raw_lines = f.read().splitlines()
-    except OSError as e:
-        return boxes, [f"dosya okunamadı: {e}"], warns
-
-    seen = set()
-    for i, raw in enumerate(raw_lines, 1):
-        line = raw.strip()
-        if not line:
-            continue
-        parts = line.split()
-        if len(parts) not in (5, 6):
-            errors.append(f"satır {i}: {len(parts)} kolon (5 olmalı, güvenle 6)")
-            continue
-        if len(parts) == 6:
-            warns.append(f"satır {i}: 6. kolon (güven) var — eğitim bunu beklemez")
-        try:
-            cls_f = float(parts[0])
-            x, y, w, h = (float(v) for v in parts[1:5])
-        except ValueError:
-            errors.append(f"satır {i}: sayıya çevrilemedi")
-            continue
-        if cls_f != int(cls_f) or cls_f < 0:
-            errors.append(f"satır {i}: geçersiz sınıf id ({parts[0]})")
-            continue
-        cls = int(cls_f)
-        if nc and cls >= nc:
-            errors.append(f"satır {i}: sınıf id {cls}, sınıf sayısı {nc}")
-        if not all(0.0 - 1e-6 <= v <= 1.0 + 1e-6 for v in (x, y, w, h)):
-            errors.append(f"satır {i}: koordinat 0-1 dışında")
-            continue
-        if w <= 0 or h <= 0:
-            errors.append(f"satır {i}: sıfır/negatif kutu boyutu")
-            continue
-        if x - w / 2 < -1e-3 or x + w / 2 > 1 + 1e-3 or \
-           y - h / 2 < -1e-3 or y + h / 2 > 1 + 1e-3:
-            warns.append(f"satır {i}: kutu görsel kenarından taşıyor")
-        if w * h < min_area:
-            warns.append(f"satır {i}: çok küçük kutu (alan %{w * h * 100:.3f})")
-        key = (cls, round(x, 5), round(y, 5), round(w, 5), round(h, 5))
-        if key in seen:
-            warns.append(f"satır {i}: aynı kutu tekrar ediyor")
-        seen.add(key)
-        boxes.append((cls, x, y, w, h))
-    return boxes, errors, warns
-
-
-def bar(n: int, maxn: int, width: int = 22) -> str:
-    filled = int(round(width * n / max(1, maxn)))
-    return "█" * filled + "·" * (width - filled)
 
 
 # ─────────────────────────────────────────────── denetim işçisi
@@ -194,13 +60,7 @@ class AuditWorker(QThread):
 
     def run(self):
         cfg = self.cfg
-        try:
-            import cv2
-        except Exception as e:
-            self.log.emit(f"HATA: opencv yüklenemedi — {e}")
-            cv2 = None
-
-        images = list_images(cfg["img_dir"])
+        images = gorselleri_listele(cfg["img_dir"])
         self.log.emit(f"{len(images)} görsel bulundu.")
         items = []
         hashes = []
@@ -212,15 +72,15 @@ class AuditWorker(QThread):
             if self._cancel:
                 self.log.emit("İptal edildi.")
                 break
-            stem = os.path.splitext(os.path.basename(img_path))[0]
-            lbl_path = os.path.join(cfg["lbl_dir"], stem + ".txt")
+            lbl_path = etiket_bul(img_path, cfg["img_dir"], cfg["lbl_dir"])
             item = {"img": img_path, "lbl": None, "boxes": [], "errors": [],
                     "warns": [], "hash": None, "dup_group": None}
 
-            if os.path.exists(lbl_path):
+            if lbl_path:
                 item["lbl"] = lbl_path
                 used_lbl.add(os.path.abspath(lbl_path))
-                boxes, errs, warns = parse_label_file(lbl_path, cfg["nc"], cfg["min_area"])
+                boxes, errs, warns = etiket.denetle(lbl_path, cfg["nc"],
+                                                   cfg["min_area"])
                 item["boxes"] = boxes
                 item["errors"] += errs
                 item["warns"] += warns
@@ -229,13 +89,13 @@ class AuditWorker(QThread):
             else:
                 item["warns"].append("etiket dosyası yok")
 
-            if need_pixels and cv2 is not None:
-                gray = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
+            if need_pixels:
+                gray = gorsel.gri_oku(img_path)
                 if gray is None:
                     item["errors"].append("görsel okunamadı / bozuk")
                 else:
                     if cfg["do_hash"]:
-                        item["hash"] = dhash64(gray)
+                        item["hash"] = gorsel.dhash64(gray)
 
             items.append(item)
             hashes.append(item["hash"])
@@ -246,7 +106,7 @@ class AuditWorker(QThread):
         if os.path.isdir(cfg["lbl_dir"]):
             for root, _d, files in os.walk(cfg["lbl_dir"]):
                 for f in files:
-                    if not f.lower().endswith(".txt") or f in ("classes.txt",):
+                    if not f.lower().endswith(".txt") or f in ETIKET_OLMAYAN:
                         continue
                     p = os.path.abspath(os.path.join(root, f))
                     if p not in used_lbl:
@@ -289,7 +149,7 @@ class SplitWorker(QThread):
         os.makedirs(out_dir, exist_ok=True)
 
         total = len(pairs)
-        # Dağıtımın kendisi veri_bolme'de: aynı grubun kareleri asla ikiye
+        # Dağıtımın kendisi cekirdek/bolme.py'de: aynı grubun kareleri asla ikiye
         # ayrılmaz (val sızıntısı olmaz), oranlar yine de korunur.
         kova = bolumlere_dagit([k for _i, _l, k in pairs],
                                cfg["ratios"], cfg["seed"])
@@ -305,6 +165,7 @@ class SplitWorker(QThread):
                   f"Toplam {total} görsel, {grup_sayisi} grup", ""]
 
         mode = cfg["mode"]
+        adlar = AdUretici()
         done_n = 0
         for split, rows in buckets.items():
             if not rows:
@@ -319,15 +180,17 @@ class SplitWorker(QThread):
                 os.makedirs(img_dst, exist_ok=True)
                 os.makedirs(lbl_dst, exist_ok=True)
                 for img, lbl in rows:
+                    # İki klasörde aynı adlı kare olabilir; ikisi de korunur
+                    ad = adlar.al(govde(img), on_ekli_govde(img, cfg["img_dir"]))
                     try:
-                        di = os.path.join(img_dst, os.path.basename(img))
+                        di = os.path.join(img_dst, ad + os.path.splitext(img)[1])
                         if mode == "symlink":
                             if not os.path.exists(di):
                                 os.symlink(os.path.abspath(img), di)
                         else:
                             shutil.copy2(img, di)
                         if lbl:
-                            dl = os.path.join(lbl_dst, os.path.basename(lbl))
+                            dl = os.path.join(lbl_dst, ad + ".txt")
                             if mode == "symlink":
                                 if not os.path.exists(dl):
                                     os.symlink(os.path.abspath(lbl), dl)
@@ -343,7 +206,7 @@ class SplitWorker(QThread):
             for _img, lbl in rows:
                 if not lbl:
                     continue
-                boxes, _e, _w = parse_label_file(lbl, cfg["nc"], 0.0)
+                boxes, _e, _w = etiket.denetle(lbl, cfg["nc"])
                 nbox += len(boxes)
                 for c, *_ in boxes:
                     cname = names.get(c, str(c))
@@ -359,22 +222,10 @@ class SplitWorker(QThread):
 
         # data.yaml
         yaml_path = os.path.join(out_dir, "data.yaml")
-        with open(yaml_path, "w", encoding="utf-8") as f:
-            f.write(f"path: {os.path.abspath(out_dir)}\n")
-            if mode == "list":
-                f.write("train: train.txt\n")
-                f.write("val: val.txt\n" if buckets["val"] else "val: train.txt\n")
-                if buckets["test"]:
-                    f.write("test: test.txt\n")
-            else:
-                f.write("train: images/train\n")
-                f.write("val: images/val\n" if buckets["val"] else "val: images/train\n")
-                if buckets["test"]:
-                    f.write("test: images/test\n")
-            f.write(f"nc: {len(names) or cfg['nc']}\n")
-            f.write("names:\n")
-            for i in sorted(names):
-                f.write(f"  {i}: {names[i]}\n")
+        yer = ("{}.txt" if mode == "list" else "images/{}").format
+        veri_yaml.yaz(yaml_path, names, train=yer("train"),
+                      val=yer("val" if buckets["val"] else "train"),
+                      test=yer("test") if buckets["test"] else None)
         report.append(f"data.yaml yazıldı: {yaml_path}")
         self.done.emit("\n".join(report))
 
@@ -394,7 +245,7 @@ class PreviewCanvas(QWidget):
         self._info = "Soldaki listeden bir görsel seç"
 
     def show_item(self, img_path: str, boxes: list, names: dict, info: str = ""):
-        img = QImage(img_path)
+        img = qimage_oku(img_path)
         self._img = None if img.isNull() else img
         self._boxes = boxes
         self._names = names
@@ -448,6 +299,9 @@ class PreviewCanvas(QWidget):
 # ─────────────────────────────────────────────── ana pencere
 
 class MainWindow(QMainWindow):
+    arac_istegi = pyqtSignal(str, dict)   # (araç anahtarı, verilecek veri)
+    _son_yaml = ""
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Veri Denetçi — YOLO veri seti kontrolü ve bölme")
@@ -715,6 +569,12 @@ class MainWindow(QMainWindow):
         self.split_btn.clicked.connect(self._start_split)
         self.split_btn.setEnabled(False)
         g3.addWidget(self.split_btn)
+        self.egit_btn = QPushButton("Bu veriyle eğit →")
+        self.egit_btn.setToolTip("Oluşan data.yaml'ı Eğitim aracında aç")
+        self.egit_btn.setEnabled(False)
+        self.egit_btn.clicked.connect(
+            lambda: self.arac_istegi.emit("egitim", {"veri": self._son_yaml}))
+        g3.addWidget(self.egit_btn)
         v.addWidget(grp3)
 
         h_p = QHBoxLayout()
@@ -760,7 +620,7 @@ class MainWindow(QMainWindow):
         if not d:
             return
         self.root_edit.setText(d)
-        img, lbl = detect_dirs(d)
+        img, lbl = klasorleri_tahmin(d)
         self._set_dirs(img, lbl)
         self._log(f"Kök: {d}\n  görseller: {img}\n  etiketler: {lbl}")
 
@@ -781,7 +641,7 @@ class MainWindow(QMainWindow):
         for e in (self.img_edit, self.lbl_edit, self.root_edit):
             e.setToolTip(e.text())
             e.setCursorPosition(0)
-        self._names = load_class_names(lbl, img, self.root_edit.text())
+        self._names = veri_yaml.siniflari_bul(lbl, img, self.root_edit.text())
         if self._names:
             self.names_lbl.setText(f"{len(self._names)} sınıf: " +
                                    ", ".join(self._names[i] for i in sorted(self._names)))
@@ -975,7 +835,7 @@ class MainWindow(QMainWindow):
             mx = max(cls_counts.values())
             for name in sorted(cls_counts, key=lambda k: -cls_counts[k]):
                 c = cls_counts[name]
-                L.append(f"{name:<22s} {bar(c, mx)} {c:>6d}  (%{100 * c / boxes_total:.1f})")
+                L.append(f"{name:<22s} {cubuk(c, mx)} {c:>6d}  (%{100 * c / boxes_total:.1f})")
             az = [k for k, v in cls_counts.items() if v < 0.2 * mx]
             if az:
                 L.append(f"  ! dengesiz: {', '.join(az)} — en çok görülen sınıfın "
@@ -990,7 +850,7 @@ class MainWindow(QMainWindow):
             L.append("── Kutu boyutu ──")
             mx = max(area_buckets.values())
             for k, vv in area_buckets.items():
-                L.append(f"{k:<22s} {bar(vv, mx)} {vv:>6d}")
+                L.append(f"{k:<22s} {cubuk(vv, mx)} {vv:>6d}")
             kucuk = area_buckets["küçük (<%0,5)"]
             if kucuk > 0.3 * boxes_total:
                 L.append("  ! kutuların çoğu çok küçük — imgsz'yi büyütmek doğruluğu artırır")
@@ -999,7 +859,7 @@ class MainWindow(QMainWindow):
         L.append("── Görsel başına kutu ──")
         mx = max(per_img.values()) if per_img else 1
         for k in sorted(per_img):
-            L.append(f"{k:>3d} kutu               {bar(per_img[k], mx)} {per_img[k]:>6d}")
+            L.append(f"{k:>3d} kutu               {cubuk(per_img[k], mx)} {per_img[k]:>6d}")
         L.append("")
 
         if errs:
@@ -1061,12 +921,17 @@ class MainWindow(QMainWindow):
         os.makedirs(qi, exist_ok=True)
         os.makedirs(ql, exist_ok=True)
         moved = 0
+        # Karantinada zaten duran dosyanın üstüne yazılmaz
+        mevcut = {govde(f).lower() for d in (qi, ql) for f in os.listdir(d)}
+        adlar = AdUretici(lambda ad: ad.lower() in mevcut)
         for i in indices:
             it = self._items[i]
+            ad = adlar.al(govde(it["img"]), on_ekli_govde(it["img"], self._img_dir))
             try:
-                shutil.move(it["img"], os.path.join(qi, os.path.basename(it["img"])))
+                shutil.move(it["img"], os.path.join(
+                    qi, ad + os.path.splitext(it["img"])[1]))
                 if it["lbl"] and os.path.exists(it["lbl"]):
-                    shutil.move(it["lbl"], os.path.join(ql, os.path.basename(it["lbl"])))
+                    shutil.move(it["lbl"], os.path.join(ql, ad + ".txt"))
                 moved += 1
             except OSError as e:
                 self._log(f"HATA — taşınamadı {it['img']}: {e}")
@@ -1123,6 +988,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Klasör yok", "Bölme çıktı klasörünü seç.")
             return
 
+        if gorselleri_listele(os.path.join(out_dir, "images"), sinir=1) \
+                and QMessageBox.question(
+                    self, "Klasör dolu",
+                    "Bu klasörde önceki bir bölme var. Üstüne yazılırsa aynı görsel "
+                    "hem train hem val tarafında kalabilir ve doğrulama skoru şişer.\n"
+                    "Yine de devam edilsin mi?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+
         mode_group = self.group_combo.currentData()
         pairs, atlanan = [], 0
         for idx, it in enumerate(self._items):
@@ -1146,6 +1020,7 @@ class MainWindow(QMainWindow):
                   f"(bozuk/etiketsiz/kopya fazlası)")
         cfg = {
             "pairs": pairs, "ratios": ratios, "out_dir": out_dir,
+            "img_dir": self._img_dir,
             "seed": self.seed_spin.value(), "mode": self.mode_combo.currentData(),
             "names": self._names, "nc": len(self._names),
             "group_desc": self.group_combo.currentText(),
@@ -1163,6 +1038,9 @@ class MainWindow(QMainWindow):
         self.report_box.setPlainText(report + "\n\n" +
                                      "─" * 40 + "\n" + self.report_box.toPlainText())
         self.tabs.setCurrentIndex(0)
+        yol = os.path.join(self._split_worker.cfg["out_dir"], "data.yaml")
+        self._son_yaml = yol if os.path.exists(yol) else ""
+        self.egit_btn.setEnabled(bool(self._son_yaml))
         self.status.showMessage("Bölme tamam.")
 
     # ── ortak
@@ -1202,7 +1080,7 @@ def main():
     win.show()
     if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]):
         win.root_edit.setText(sys.argv[1])
-        img, lbl = detect_dirs(sys.argv[1])
+        img, lbl = klasorleri_tahmin(sys.argv[1])
         win._set_dirs(img, lbl)
     sys.exit(app.exec_())
 

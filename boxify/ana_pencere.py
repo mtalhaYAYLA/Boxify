@@ -24,6 +24,7 @@ from .dil import tr, aktif_dil, dil_kaydet
 from .tema import aktif_tema, tema_kaydet
 from .sayfalar.anasayfa import AnaSayfa, IKON_YOLU
 from .sayfalar.ipuclari import IpuclariSayfasi
+from .sayfalar.sistem import SistemSayfasi
 
 
 class ModulYukleyici(QThread):
@@ -56,6 +57,7 @@ class AnaPencere(QMainWindow):
         self._nav_dugmeler = {}  # anahtar -> QPushButton
         self._modul_yukleyici = None
         self._istenen_arac = None
+        self._bekleyen = {}      # araç anahtarı -> o araca verilecek veri
         self._kapaniyor = False
 
         kok = QWidget()
@@ -70,7 +72,9 @@ class AnaPencere(QMainWindow):
         self.anasayfa.arac_istendi.connect(self.arac_ac)
         self.yigin.addWidget(self.anasayfa)          # indeks 0
         self.yigin.addWidget(IpuclariSayfasi())      # indeks 1
-        self._sabit_sayfa = {"anasayfa": 0, "ipuclari": 1}
+        self.sistem_sayfasi = SistemSayfasi()
+        self.yigin.addWidget(self.sistem_sayfasi)    # indeks 2
+        self._sabit_sayfa = {"anasayfa": 0, "ipuclari": 1, "sistem": 2}
         yatay.addWidget(self.yigin, 1)
 
         self.setCentralWidget(kok)
@@ -120,6 +124,9 @@ class AnaPencere(QMainWindow):
         dikey.addWidget(self._nav_dugme(
             "ipuclari", "✦  İpuçları",
             ipucu="Genel akış ve her aracın püf noktaları"))
+        dikey.addWidget(self._nav_dugme(
+            "sistem", "⚙  Sistem Denetimi",
+            ipucu="Ekran kartı, PyTorch ve ffmpeg hazır mı; eksikse çözümü"))
 
         baslik = QLabel("ARAÇLAR")
         baslik.setObjectName("KenarBaslik")
@@ -263,8 +270,9 @@ class AnaPencere(QMainWindow):
             self.yigin.setCurrentIndex(self._sabit_sayfa[anahtar])
             self._nav_dugmeler[anahtar].setChecked(True)
             self.statusBar().showMessage(
-                "Ana sayfa" if anahtar == "anasayfa"
-                else "İpuçları — genel akış ve araç püf noktaları")
+                {"anasayfa": "Ana sayfa",
+                 "ipuclari": "İpuçları — genel akış ve araç püf noktaları",
+                 "sistem": "Sistem Denetimi"}[anahtar])
             return
 
         arac = arac_bul(anahtar)
@@ -281,6 +289,21 @@ class AnaPencere(QMainWindow):
         self._istenen_arac = anahtar
         self._nav_dugmeler[anahtar].setChecked(True)
         self.statusBar().showMessage(tr(arac["ad"]) + " — " + tr(arac["ozet"]))
+
+    def _araca_gonder(self, anahtar: str, veri: dict):
+        """Bir aracın çıktısını sıradaki araca taşı (ör. best.pt → Hata Analizi).
+
+        Araçlar birbirini tanımaz; anahtarı ve veriyi söylerler, aracı burası
+        açar ve `disaridan_al(veri)` ile verir.
+        """
+        self._bekleyen[anahtar] = veri
+        self.arac_ac(anahtar)
+        self._teslim_et(anahtar)
+
+    def _teslim_et(self, anahtar: str):
+        pencere = self._arac_sayfalari.get(anahtar)
+        if pencere is not None and anahtar in self._bekleyen:
+            pencere.disaridan_al(self._bekleyen.pop(anahtar))
 
     def _arac_yukle(self, arac: dict):
         """Modülü arka planda yükle; QWidget'i ana iş parçacığında oluştur."""
@@ -339,6 +362,9 @@ class AnaPencere(QMainWindow):
                 indeks = self.yigin.addWidget(kutu)
                 self._sayfa_no[arac["anahtar"]] = indeks
                 self._arac_sayfalari[arac["anahtar"]] = pencere
+                if hasattr(pencere, "arac_istegi"):
+                    pencere.arac_istegi.connect(self._araca_gonder)
+                self._teslim_et(arac["anahtar"])
             except Exception:
                 QMessageBox.critical(
                     self, f'{arac["ad"]} açılamadı',
@@ -373,4 +399,5 @@ class AnaPencere(QMainWindow):
         self._kapaniyor = True
         if self._modul_yukleyici is not None:
             self._modul_yukleyici.wait(5000)
+        self.sistem_sayfasi.kapat()
         olay.accept()

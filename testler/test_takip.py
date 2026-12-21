@@ -18,7 +18,7 @@ yolu_kur()
 import numpy as np                                                  # noqa: E402
 import cv2                                                          # noqa: E402
 
-from boxify.araclar.labelapp.core.takip import (                    # noqa: E402
+from boxify.adaptorler.takip_akis import (                    # noqa: E402
     kutu_tasi, kutulari_tasi,
 )
 
@@ -61,7 +61,7 @@ def arayuz_testi(r):
     import shutil
     import tempfile
     import cv2
-    from PyQt5.QtWidgets import QApplication, QMessageBox, QInputDialog
+    from PyQt5.QtWidgets import QApplication, QMessageBox
 
     app = QApplication.instance() or QApplication([])
     for ad in ("warning", "critical", "information", "question"):
@@ -93,7 +93,8 @@ def arayuz_testi(r):
         w.canvas.set_annotations(ilk.bboxes, w.dataset.label_classes)
 
         # diyalog: 6 kareye taşı
-        QInputDialog.getInt = staticmethod(lambda *a, **k: (6, True))
+        w._tasima_sor = lambda kalan: ("akis", 6)
+        w._tasima_sonucu = lambda *a: "tamam"
         w._kutulari_tasi()
         app.processEvents()
 
@@ -124,7 +125,7 @@ def arayuz_testi(r):
         w._load(7)
         yedi = w.dataset.current_image
         yedi.bboxes = [BBox(95, 90, 155, 140, 0)]
-        QInputDialog.getInt = staticmethod(lambda *a, **k: (2, True))
+        w._tasima_sor = lambda kalan: ("akis", 2)
         w._kutulari_tasi()
         app.processEvents()
         hedef.bboxes = []
@@ -137,9 +138,95 @@ def arayuz_testi(r):
         r.kontrol(bool(korundu),
                   "var olan kutunun üstüne YAZILMIYOR",
                   str([(b.x1, b.y1, b.x2, b.y2) for b in hedef.bboxes]))
+        sam_arayuz_testi(r, w)
         w.close()
     finally:
         shutil.rmtree(kok, ignore_errors=True)
+
+
+def sam_arayuz_testi(r, w):
+    """SAM akışı, modelsiz: şüpheli kareler, geri alma, hata — sahte zincirle."""
+    from boxify.adaptorler import takip_sam
+    from boxify.araclar.labelapp.core.annotation import BBox
+
+    class Sahte:
+        def __init__(self, kare, kutular):
+            self.k, self.n = list(kutular), 0
+            self.canli, self.son_sebep, self.supheli = [0, 1], "", False
+            Sahte.birakildi = False
+
+        def adim(self, kare):
+            self.n += 1
+            if self.n == 2:
+                return []                                # nesneler kapandı
+            if self.n == 3:
+                return [(1, self.k[1], .99)]             # biri eksik
+            if self.n == 4 and Sahte.patla:
+                raise RuntimeError("bellek yetmedi")
+            return [(i, k, .99) for i, k in enumerate(self.k)]
+
+        def birak(self):
+            Sahte.birakildi = True
+
+    eski = takip_sam.SamZinciri, takip_sam.model_hazir
+    takip_sam.SamZinciri, takip_sam.model_hazir = Sahte, lambda: True
+    try:
+        for a in w.dataset.images:
+            if os.path.exists(a.label_path()):
+                os.remove(a.label_path())
+            a.bboxes, a._yuklenen_yol = [], None
+        w._load(0)
+        ilk = w.dataset.current_image
+        ilk.bboxes = [BBox(10, 10, 60, 60, 0), BBox(100, 90, 160, 140, 3)]
+        bos = w.dataset.images[1].label_path()
+        os.makedirs(os.path.dirname(bos), exist_ok=True)
+        open(bos, "w").close()                           # bilerek boş etiket
+        w._tasima_sor = lambda kalan: ("sam", 5)
+        gelen = []
+        w._tasima_sonucu = lambda *a: gelen.append(a) or "tamam"
+        Sahte.patla = False
+        w._kutulari_tasi()
+        G = w.dataset.images
+        r.kontrol(gelen and gelen[0][:2] == (4, 1),
+                  "eksik nesneli kare şüpheli sayılıyor", str(gelen))
+        r.kontrol(not os.path.exists(G[2].label_path()),
+                  "nesne görünmeyen kareye etiket yazılmıyor")
+        r.kontrol([b.class_id for b in G[3].bboxes] == [3],
+                  "eksik nesnede sınıflar karışmıyor")
+        r.kontrol(Sahte.birakildi, "model belleği geri bırakılıyor")
+        w._sonraki_supheli()
+        r.kontrol(w.dataset.current_index == 3 and not w.supheli_btn.isEnabled(),
+                  "şüpheli kareye gidiliyor")
+
+        w._load(0)          # önce geç: ayrılırken açık kare kaydedilir
+        for a in G[1:]:
+            if os.path.exists(a.label_path()):
+                os.remove(a.label_path())
+            a.bboxes, a._yuklenen_yol = [], None
+        open(bos, "w").close()
+        w._tasima_sonucu = lambda *a: "geri"
+        w._kutulari_tasi()
+        r.kontrol(os.path.exists(bos) and os.path.getsize(bos) == 0
+                  and not any(os.path.exists(a.label_path()) for a in G[2:]),
+                  "geri alınca klasör eski hâline dönüyor")
+
+        Sahte.patla = True
+        w._tasima_sonucu = lambda *a: "tamam"
+        w._load(0)
+        w._kutulari_tasi()
+        r.kontrol(len(G[3].bboxes) == 1 and not G[4].bboxes and Sahte.birakildi,
+                  "motor hata verince yazılanlar duruyor, uygulama ayakta")
+    finally:
+        takip_sam.SamZinciri, takip_sam.model_hazir = eski
+
+    import numpy as np
+    m = np.zeros((100, 100), bool)
+    m[20:50, 30:70] = True
+    m[95, 95] = True
+    r.kontrol(takip_sam.maske_kutusu(m) == (30, 20, 70, 50),
+              "uzaktaki tek piksel kutuyu büyütmüyor")
+    r.kontrol(takip_sam.maske_kutusu(np.zeros((9, 9), bool)) is None,
+              "boş maskeden kutu çıkmıyor")
 
 
 def kayma_testi(r):
@@ -150,7 +237,7 @@ def kayma_testi(r):
     nesneden tamamen ayrılıyordu (50. karede IoU 0.08). Görünüm denetimi
     eklendi; bu test onun devrede kaldığını doğrular.
     """
-    from boxify.araclar.labelapp.core.takip import KutuZinciri, benzerlik, yama_al
+    from boxify.adaptorler.takip_akis import KutuZinciri, benzerlik, yama_al
 
     # Nesne bir süre sonra sahneden çıkıp yerine BAŞKA bir şey geliyor.
     kutu = (100, 90, 160, 140)

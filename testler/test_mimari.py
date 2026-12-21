@@ -8,13 +8,14 @@ davranışa bakarak.
     python testler/test_mimari.py
 """
 
+import ast
 import os
 import shutil
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ortak import yolu_kur, Rapor   # noqa: E402
+from ortak import yolu_kur, KOK, Rapor   # noqa: E402
 
 yolu_kur()
 
@@ -22,32 +23,104 @@ import numpy as np      # noqa: E402
 import cv2              # noqa: E402
 
 
-def cekirdek_yalitimi_testi(r):
-    """Çekirdek, arayüz ve donanım paketlerini import ETMEMELİ.
+def _importlar(yol):
+    """(satır, modül) — göreli import `boxify.…` biçimine açılmış hâlde."""
+    parcalar = os.path.relpath(yol, KOK).replace(os.sep, "/")[:-3].split("/")
+    with open(yol, encoding="utf-8") as f:
+        agac = ast.parse(f.read())
+    for n in ast.walk(agac):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                yield n.lineno, a.name
+        elif isinstance(n, ast.ImportFrom):
+            taban = parcalar[:-n.level] if n.level else []
+            modul = ".".join(taban + ([n.module] if n.module else []))
+            for a in n.names:
+                yield n.lineno, f"{modul}.{a.name}"
 
-    Bu kural yazılı olarak durmaz — kod okunarak korunmaz. Bir gün biri
-    çekirdeğe `from PyQt5...` yazdığında bu test düşer.
+
+def _cv2_cagrilari(yol):
+    with open(yol, encoding="utf-8") as f:
+        agac = ast.parse(f.read())
+    for n in ast.walk(agac):
+        if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                and n.value.id == "cv2"):
+            yield n.lineno, n.attr
+
+
+def _py_dosyalari(alt):
+    for d, _k, ff in sorted(os.walk(os.path.join(KOK, "boxify", alt))):
+        for ad in sorted(ff):
+            if ad.endswith(".py"):
+                yield os.path.join(d, ad)
+
+
+# Araçlar birbirini tanımaz; istisnalar bir aracın kendi alt parçaları.
+ARAC_ISTISNASI = {("veri_denetci", "veri_birlestir"),
+                  ("veri_denetci", "veri_ice_aktar"),
+                  ("dogruluk_kiyasi", "kiyas_cekirdek"),
+                  ("egitim", "egitim_iscileri")}
+
+
+def katman_testi(r):
+    """Bağımlılık yönü: araclar → adaptorler → cekirdek, hiç tersine değil.
+
+    Kural yorumda durursa bir gün unutulur; burada dururken kırılan satırın
+    dosyası ve numarası yazılır. Kuralların açıklaması: docs/MIMARI.md
     """
-    import boxify.cekirdek as cekirdek
+    def kok(m):
+        return m.split(".")[0]
 
-    kok = os.path.dirname(cekirdek.__file__)
-    yasak = ("PyQt5", "ultralytics", "tensorrt", "torch", "cv2", "hik_camera")
-    ihlal = []
-    for ad in sorted(os.listdir(kok)):
-        if not ad.endswith(".py"):
-            continue
-        with open(os.path.join(kok, ad), encoding="utf-8") as f:
-            for no, satir in enumerate(f, 1):
-                kirp = satir.strip()
-                if not (kirp.startswith("import ") or kirp.startswith("from ")):
-                    continue
-                for paket in yasak:
-                    if paket in kirp:
-                        ihlal.append(f"{ad}:{no} {kirp}")
-    r.kontrol(not ihlal, "çekirdek arayüz/donanım paketlerine bağlı değil",
-              "; ".join(ihlal) if ihlal else "temiz")
+    izinli = set(sys.stdlib_module_names) | {"numpy", "yaml"}
+    ihlal = [f"{os.path.basename(y)}:{no} {m}" for y in _py_dosyalari("cekirdek")
+             for no, m in _importlar(y)
+             if not (kok(m) in izinli or m.startswith("boxify.cekirdek"))]
+    r.kontrol(not ihlal, "çekirdek yalnız standart kütüphane, numpy ve yaml kullanıyor",
+              "; ".join(ihlal))
 
-    # Çekirdek tek başına import edilebilmeli
+    ihlal = [f"{os.path.basename(y)}:{no} {m}" for y in _py_dosyalari("adaptorler")
+             for no, m in _importlar(y)
+             if kok(m) == "PyQt5" or m.startswith("boxify.araclar")]
+    r.kontrol(not ihlal, "adaptörler arayüzü tanımıyor", "; ".join(ihlal))
+
+    ihlal = [f"{os.path.basename(y)}:{no} {m}"
+             for y in _py_dosyalari("araclar/labelapp/core")
+             for no, m in _importlar(y) if kok(m) == "PyQt5"]
+    r.kontrol(not ihlal, "etiketleme aracının veri katmanı Qt'siz", "; ".join(ihlal))
+
+    agir = {"ultralytics", "torch", "mlflow", "tensorrt", "hik_camera"}
+    ihlal, capraz = [], []
+    araclar = {ad[:-3] for ad in os.listdir(os.path.join(KOK, "boxify", "araclar"))
+               if ad.endswith(".py") and ad != "__init__.py"} | {"labelapp"}
+    for y in _py_dosyalari("araclar"):
+        kendi = os.path.relpath(y, os.path.join(KOK, "boxify", "araclar"))
+        kendi = kendi.replace(os.sep, "/").split("/")[0].replace(".py", "")
+        for no, m in _importlar(y):
+            if kok(m) in agir:
+                ihlal.append(f"{kendi}:{no} {m}")
+            p = m.split(".")
+            if (p[:2] == ["boxify", "araclar"] and len(p) > 2 and p[2] in araclar
+                    and p[2] != kendi and (kendi, p[2]) not in ARAC_ISTISNASI):
+                capraz.append(f"{kendi}:{no} {m}")
+        for no, ad in _cv2_cagrilari(y):
+            # Türkçe karakterli yolda Windows'ta sessizce başarısız oluyorlar
+            if ad in ("imread", "imwrite", "VideoCapture"):
+                ihlal.append(f"{kendi}:{no} cv2.{ad}")
+    r.kontrol(not ihlal, "araçlar modele, videoya ve dosyaya adaptör üzerinden erişiyor",
+              "; ".join(ihlal))
+    r.kontrol(not capraz, "araçlar birbirine bağlı değil", "; ".join(capraz))
+
+
+def takipci_portu_testi(r):
+    from boxify.adaptorler.takip_akis import KutuZinciri
+    from boxify.adaptorler.takip_sam import SamZinciri
+    from boxify.cekirdek import Takipci
+    r.kontrol(issubclass(KutuZinciri, Takipci) and issubclass(SamZinciri, Takipci),
+              "iki takip yöntemi de aynı portu uyguluyor")
+
+
+def cekirdek_yalitimi_testi(r):
+    """Çekirdek tek başına, hiçbir ağır paket yüklemeden import edilebilmeli."""
     import subprocess
     kod = ("import sys; sys.path.insert(0, %r);"
            "import boxify.cekirdek as c;"
@@ -315,7 +388,9 @@ def main() -> int:
     from PyQt5.QtWidgets import QApplication
     r = Rapor("Çekirdek ve adaptör mimarisi")
     app = QApplication.instance() or QApplication([])
+    katman_testi(r)
     cekirdek_yalitimi_testi(r)
+    takipci_portu_testi(r)
     port_sozlesmesi_testi(r)
     adres_cozumleme_testi(r)
     motor_secimi_testi(r)
