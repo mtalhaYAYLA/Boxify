@@ -433,7 +433,7 @@ class MainWindow(QMainWindow):
         edit.setStyleSheet("font-size:11px; font-family:monospace;")
         h.addWidget(edit, 1)
         b = QPushButton("Seç…")
-        b.setFixedWidth(58)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h

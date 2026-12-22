@@ -5,6 +5,7 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                               QCheckBox)
 from PyQt5.QtGui import QFont
 from .egitim_iscisi import TrainerThread
+from ....dil import tr
 from ...ortak.model_secici import ModelSecici
 
 # Model listesi burada tutulmuyor: aynı soru Eğitim aracında da soruluyordu
@@ -49,22 +50,22 @@ class TrainingDialog(QDialog):
         self.model_cb.setToolTip(
             "Önce aile, sonra sürüm. Sağdaki alana listede olmayan bir ad ya da\n"
             "dosya yolu da yazılabilir.")
-        form.addRow("YOLO Modeli:", self.model_cb)
+        form.addRow(tr("YOLO Modeli:"), self.model_cb)
 
         self.epochs_sp = QSpinBox()
         self.epochs_sp.setRange(1, 2000)
         self.epochs_sp.setValue(100)
-        form.addRow("Epoch Sayısı:", self.epochs_sp)
+        form.addRow(tr("Epoch Sayısı:"), self.epochs_sp)
 
         self.batch_sp = QSpinBox()
         self.batch_sp.setRange(1, 512)
         self.batch_sp.setValue(16)
-        form.addRow("Batch Size:", self.batch_sp)
+        form.addRow(tr("Batch Size:"), self.batch_sp)
 
         self.imgsz_cb = QComboBox()
         self.imgsz_cb.addItems(["320", "416", "512", "640", "768", "1024", "1280"])
         self.imgsz_cb.setCurrentText("640")
-        form.addRow("Görüntü Boyutu:", self.imgsz_cb)
+        form.addRow(tr("Görüntü Boyutu:"), self.imgsz_cb)
 
         root.addWidget(cfg)
 

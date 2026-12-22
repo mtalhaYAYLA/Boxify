@@ -73,6 +73,29 @@ def _kaydet():
         pass        # ayar yazılamıyorsa uygulama yine de çalışmalı
 
 
+def ayar_oku(ad: str, varsayilan=None):
+    """Ortak ayar dosyasından tek değer (dil, tema ve yollar da orada)."""
+    try:
+        with open(AYAR_DOSYA, encoding="utf-8") as f:
+            return json.load(f).get(ad, varsayilan)
+    except Exception:
+        return varsayilan
+
+
+def ayar_yaz(ad: str, deger):
+    """Tek değeri yaz; dosyadaki öbür ayarlar korunur."""
+    os.makedirs(AYAR_DIZIN, exist_ok=True)
+    ayar = {}
+    try:
+        with open(AYAR_DOSYA, encoding="utf-8") as f:
+            ayar = json.load(f)
+    except Exception:
+        pass
+    ayar[ad] = deger
+    with open(AYAR_DOSYA, "w", encoding="utf-8") as f:
+        json.dump(ayar, f, ensure_ascii=False, indent=2)
+
+
 def hatirla(anahtar: str, yol: str):
     """Bir diyalogun son kullandığı klasörü kaydet."""
     if not anahtar or not yol:

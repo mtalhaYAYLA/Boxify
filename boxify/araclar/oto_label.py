@@ -19,6 +19,8 @@ from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize
 from PyQt5.QtGui import QImage, QPixmap
 
 from .ortak.gorsel_qt import bgr_qimage, pixmap_oku, qimage_oku
+from ..dil import tr
+from .ortak.liste import liste_hazirla
 from .ortak.model_bilgi import SinifYukleyici, cihaz_combo_doldur
 from ..adaptorler import gorsel, motor_ac
 from ..adaptorler.cikarim import indirilebilir_agirliklar
@@ -341,7 +343,7 @@ class MainWindow(QMainWindow):
         edit.setStyleSheet("font-size:11px; font-family:monospace;")
         h.addWidget(edit, 1)
         b = QPushButton("Seç…")
-        b.setFixedWidth(60)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h
@@ -380,7 +382,7 @@ class MainWindow(QMainWindow):
         grp_z = QGroupBox("Metinle Ara (sıfır-atış)")
         gz = QVBoxLayout(grp_z)
         gz.setSpacing(6)
-        self.zs_chk = QCheckBox("Sınıfları modelden değil, yazdığım metinden al")
+        self.zs_chk = QCheckBox("Sınıfları yazdığım metinden al")
         self.zs_chk.setToolTip(
             "Eğitilmiş bir modelin yokken kullan: aradığın nesneleri yazarsın,\n"
             "açık sözlüklü model (YOLO-World / YOLOE) onları kutular.\n"
@@ -404,11 +406,12 @@ class MainWindow(QMainWindow):
         self.zs_model_combo.setEditable(True)
         self.zs_model_combo.setInsertPolicy(QComboBox.NoInsert)
         for ad in acik_sozluk_modelleri():
-            etiket = ad + ("   (istemsiz — yazdığın metni yok sayar)"
+            etiket = ad + (tr("   (istemsiz — yazdığın metni yok sayar)")
                            if "-pf" in ad else "")
             self.zs_model_combo.addItem(etiket, ad)
         self.zs_model_combo.addItem("Yukarıdaki model kutusundaki dosyayı kullan", "")
         self.zs_model_combo.setMaxVisibleItems(20)
+        liste_hazirla(self.zs_model_combo)
         self.zs_model_combo.setEnabled(False)
         self.zs_model_combo.setToolTip(
             "Metinle tespit edebilen ağırlıklar (YOLO-World / YOLOE).\n"
@@ -416,10 +419,8 @@ class MainWindow(QMainWindow):
         gz.addLayout(self._row_label("Ağırlık", self.zs_model_combo))
 
         self.zs_bilgi = QLabel(
-            "Eğitilmiş modelin yokken kullan. Sonuç taslaktır: düşük eşikle "
-            "çalıştırıp Labelapp'te gözden geçirmek en hızlı yol.\n"
-            "İlk kullanımda internet gerekir: ağırlık ve metin gömme modeli "
-            "(~340 MB) inilir, ultralytics ayrıca 'clip' paketini kendisi kurar.")
+            "Eğitilmiş modelin yokken kullan; sonucu Labelapp'te gözden geçir. "
+            "İlk kullanımda internetten ~340 MB indirir.")
         self.zs_bilgi.setWordWrap(True)
         self.zs_bilgi.setStyleSheet("color:#6b7686; font-size:11px;")
         gz.addWidget(self.zs_bilgi)

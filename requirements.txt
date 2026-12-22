@@ -25,3 +25,4 @@ PyYAML                    # labelapp veri kümesi ve data.yaml okuma/yazma
 #            diğer altı araç ffmpeg olmadan da çalışır.
 #            macOS: brew install ffmpeg | Windows: winget install ffmpeg
 #            Linux: sudo apt install ffmpeg
+timm>=1.0                 # yalnızca SAM 3 takibi için; yoksa ultralytics ilk kullanımda kendisi kurar

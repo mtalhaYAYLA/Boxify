@@ -81,6 +81,7 @@ def _cogul(sayi: str, tekil: str, cogul: str) -> str:
 # Sayaçlar ve durum mesajları f-string'le üretilir; birebir sözlük eşleşmesi
 # tutmaz. Yakalanan gruplar tr()'den tekrar geçer (araç adları da çevrilir).
 KALIPLAR = [(re.compile(d), k) for d, k in [
+    (r"^(yolo\S+\.pt)   \((.+)\)$", "{}   ({})"),
     # Eğitim ön denetimi
     (r"^train ve val aynı sınıf klasörlerini içermeli\. Farklı olanlar: (.+)$",
      "train and val must contain the same class folders. Different ones: {}"),
@@ -123,7 +124,7 @@ KALIPLAR = [(re.compile(d), k) for d, k in [
     (r"^•  (.+)$", "•  {}"),
     (r"^— (.+)$", "— {}"),
     # kenar çubuğu: "amblem + iki boşluk + araç adı" (ör. "✂  Video Kırpıcı")
-    (r"^([✂▣⚡✎☰◔⇥⚖◈⚙])  (.+)$", "{}  {}"),
+    (r"^([✂▣⚡✎☰◔⇥⚖◈⚙◎])  (.+)$", "{}  {}"),
     (r"^sürüm (.+)$", "version {}"),
     # Model Karşılaştır: yuva adı ipucu ve sınıf/kare sayaçları
     (r"^Panelde görünecek ad \(ör\. YOLOv8n\) — boşsa Model (.+)$",
@@ -132,6 +133,7 @@ KALIPLAR = [(re.compile(d), k) for d, k in [
      "Estimated frames to process: ~{}  ({} inferences)"),
     (r"^Tüm sınıflar açık \((\d+)\)$", "All classes on ({})"),
     (r"^(\d+)/(\d+) sınıf açık: (.+)$", "{}/{} classes on: {}"),
+    (r"^(yolo\S*|rtdetr|diger)  \((\d+) model\)$", "{}  ({} models)"),
     (r"^Model (.+) seç$", "Choose model {}"),
     (r"^(.+) yükleniyor…$", "Loading {}…"),
     # ffmpeg eksik uyarısı: "Eksik: ffmpeg, ffprobe — kırpma devre dışı. Kurulum: …"
@@ -155,7 +157,7 @@ KALIPLAR = [(re.compile(d), k) for d, k in [
     (r"^(\d+) görsel bulundu\.$", "{} images found."),
     (r"^(\d+) görsel bulundu: (.+)$", "{} images found: {}"),
     (r"^(\d+) kare kaydedildi: (.+)$", "{} frames saved: {}"),
-    (r"^✅ (\d+) kare kaydedildi\n📁 (.+)$", "✅ {} frames saved\n📁 {}"),
+    (r"^✅ (\d+) kare kaydedildi\n(.+)$", "✅ {} frames saved\n{}"),
     (r"^(\d+) görsel kopyalandı → (.+)$", "{} images copied → {}"),
     (r"^(\d+) kareye kutu taşındı\.$", "Boxes propagated to {} frames."),
     (r"^Durma sebebi: (.+)$", "Stopped because: {}"),
@@ -623,6 +625,131 @@ SOZLUK = {
     "Eğitim aracı koşudan önce veriyi denetler: olmayan sınıf numarası, eksik etiket ve train/val sızıntısı saatler sonra değil, başlarken söylenir.":
         "The Training tool checks the data before a run: unknown class ids, missing labels and train/val leakage are reported at the start, not hours later.",
 
+    "sürüm": "version",
+    "Epoch Sayısı:": "Epochs:",
+    "YOLO Modeli:": "YOLO model:",
+    "Görüntü Boyutu:": "Image size:",
+    "Batch Size:": "Batch size:",
+    "Önce aile, sonra sürüm. Sağdaki alana listede olmayan bir ad ya da\ndosya yolu da yazılabilir.": "Family first, then version. You can also type another name or a\nfile path on the right.",
+    "Soldaki listeden bir görsel seç": "Pick an image from the list on the left",
+    "Klasör aç ve resim seç\n(Dosya > Klasör Aç)":
+        "Open a folder and pick an image\n(File > Open Folder)",
+    "düz mavi: doğru":
+        "solid blue: correct",
+    "noktalı sarı: uydurma":
+        "dotted yellow: false",
+    "kalın kesikli: kaçırılan":
+        "thick dashed: missed",
+    "En güçlü takip (SAM 3)":
+        "Strongest tracking (SAM 3)",
+    "Dosyayı Seç…":
+        "Pick File…",
+    "SAM 3 dosyasını seç":
+        "Pick the SAM 3 file",
+    "Dosya uygun değil":
+        "File not suitable",
+    "Dosya okunamadı; indirme yarım kalmış olabilir.":
+        "The file could not be read; the download may be incomplete.",
+    "Bu SAM 3.1 dosyası; video takibi henüz desteklenmiyor. sam3.pt dosyasını seç.":
+        "This is a SAM 3.1 file; video tracking is not supported yet. Pick sam3.pt.",
+    "Bu dosya SAM 3 ağırlığı değil. sam3.pt dosyasını seç.":
+        "This is not a SAM 3 weight file. Pick sam3.pt.",
+    "Kalabalık sahnede ve benzer nesnelerde daha güçlü; ekran kartı ister. Meta, dosyayı (sam3.pt) izin isteyene veriyor: <a href=\"https://huggingface.co/facebook/sam3\">huggingface.co/facebook/sam3</a>":
+        "Stronger in crowded scenes and with look-alike objects; needs a graphics card. Meta gives the file (sam3.pt) on request: <a href=\"https://huggingface.co/facebook/sam3\">huggingface.co/facebook/sam3</a>",
+    # ── Arayüz taramasında çevirisiz bulunanlar ──
+    "Bir klasördeki tüm videoları listeye ekle":
+        "Add every video in a folder to the list",
+    "Klip önizlemesinden kaynak videoya geri dön":
+        "Go back from the clip preview to the source video",
+    "1 saniye geri (←)":
+        "1 second back (←)",
+    "1 kare geri (,)":
+        "1 frame back (,)",
+    "1 kare ileri (.)":
+        "1 frame forward (.)",
+    "1 saniye ileri (→)":
+        "1 second forward (→)",
+    "Kare kaynağı adresi.\nKlasör yolu · video dosyası · kamera:0 (USB) · rtsp://… · hik:192.168.1.64 (Hikrobot MVS)\n\nKaynak türü adresten anlaşılır; yeni bir kamera türü eklemek bu\nalanı değiştirmez.":
+        "Address of the frame source.\nFolder path · video file · kamera:0 (USB) · rtsp://… · hik:192.168.1.64 (Hikrobot MVS)\n\nThe source type is worked out from the address.",
+    "Eğitilmiş bir modelin yokken kullan: aradığın nesneleri yazarsın,\naçık sözlüklü model (YOLO-World / YOLOE) onları kutular.\nİlk kullanımda ağırlık ve metin gömme modeli inilir (~340 MB) ve\nultralytics 'clip' paketini kendisi kurar — internet gerekir.\nSonuç taslaktır — Labelapp'te gözden geçir.":
+        "Use it when you have no trained model: type the objects you want\nand an open-vocabulary model (YOLO-World / YOLOE) boxes them.\nThe first run downloads the weights and a text model (~340 MB) and\nultralytics installs the 'clip' package itself — internet needed.\nThe result is a draft — review it in Labelapp.",
+    "Yukarıdaki model kutusundaki dosyayı kullan":
+        "Use the file in the model box above",
+    "Maks tespit":
+        "Max detections",
+    "◀  Önceki":
+        "◀  Previous",
+    "Sonraki  ▶":
+        "Next  ▶",
+    "  Eğitimi Başlat  ":
+        "  Start Training  ",
+    "Dışarıdan gelen COCO (JSON) ya da Pascal VOC (XML) veri setini\nYOLO txt biçimine çevirir; sınıf eşlemesini sen belirlersin.":
+        "Converts a COCO (JSON) or Pascal VOC (XML) dataset to\nYOLO txt; you decide the class mapping.",
+    "Birden çok veri setini tek sete indirger. Sınıf id'leri setler arasında\nfarklıysa hangisinin neye denk geleceğini tek tek seçersin — üst üste\nkopyalamak etiketleri sessizce bozar.":
+        "Merges several datasets into one. If class ids differ between sets,\nyou choose what each one maps to — copying them on top of each\nother silently corrupts the labels.",
+    "Rastgelelik tohumu":
+        "Random seed",
+    "Hepsi":
+        "All",
+    "Bozuk (!)":
+        "Broken (!)",
+    "Etiketsiz (○)":
+        "Unlabelled (○)",
+    "Temiz (✓)":
+        "Clean (✓)",
+    "Önce aile, sonra sürüm. ultralytics'in indirebildiği bütün\nağırlıklar burada; kurulu değilse ilk eğitimde kendiliğinden iner.\nSağdaki alana listede olmayan bir ad ya da dosya yolu da yazılabilir.":
+        "Family first, then version. Every weight ultralytics can download\nis here; a missing one is fetched on the first training.\nYou can also type another name or a file path on the right.",
+    "Veri yükleyici süreç sayısı. macOS ve Windows'ta 0 önerilir:\no sistemler alt süreci spawn ile açtığı için arayüzden başlatılan\neğitimde takılmaya yol açabiliyor. Linux'ta 8 iyi bir başlangıç.":
+        "Number of data loader processes. 0 is recommended on macOS and\nWindows, where starting them from the interface can hang training.\nOn Linux, 8 is a good start.",
+    "Standart":
+        "Standard",
+    "Tarih":
+        "Date",
+    "Kapat":
+        "Off",
+    "Eğitim bitince özet buraya gelir.\n\nAkış: Veri Denetçi ile sızıntısız böl → burada eğit → çıkan best.pt'yi\nHata Analizi'ne ver → eksik kalan kareleri etiketle → aynı best.pt'den\ndevam ederek yeniden eğit.":
+        "The summary appears here when training ends.\n\nFlow: split without leakage in Data Inspector → train here → give best.pt\nto Error Analysis → label the missing frames → train again from the\nsame best.pt.",
+    "Uydurma var (FP)":
+        "Has false positives (FP)",
+    "Veri Denetçi'nin ürettiği data.yaml'ı eğitir. Hazır bir ağırlıktan ya da kendi best.pt'nden devam eder; cihaz, erken durdurma ve katman dondurma ayarlanabilir, kayıp ve mAP eğrisi epoch epoch çizilir. Başlamadan önce train/val sızıntısını denetler.":
+        "Trains on the data.yaml from Data Inspector. Starts from ready-made weights or your own best.pt; device, early stopping and layer freezing are adjustable, and loss and mAP are plotted every epoch. Checks for train/val leakage before starting.",
+    "Birden çok veri setini tek sete indirger. Sınıf id'leri setler arasında farklı olabilir; aşağıdaki tabloda her kaynağın her sınıfının hedefte neye denk geleceğini belirlersin. Aynı isimli sınıflar kendiliğinden eşlenir.":
+        "Merges several datasets into one. Class ids may differ between sets; in the table below you choose what each source class maps to. Classes with the same name are matched automatically.",
+    "Sınıfları '(atla)' seçilince bazı görsellerde hiç kutu kalmaz.\nİşaretliyse bunlar hiç kopyalanmaz; kapalıysa arka plan örneği olarak kalır.":
+        "Choosing '(skip)' for classes can leave some images with no box.\nIf ticked they are not copied; otherwise they stay as background examples.",
+    "Dışarıdan gelen COCO (JSON) ya da Pascal VOC (XML) veri setini YOLO txt biçimine çevirir. Kutu biçimleri ve sınıf id'leri farklı olduğu için her kaynak sınıfının hedefte neye denk geleceğini aşağıda belirlersin.":
+        "Converts a COCO (JSON) or Pascal VOC (XML) dataset to YOLO txt. Box formats and class ids differ, so choose below what each source class maps to.",
+    "kaynaktan otomatik doldurulur":
+        "filled in from the source",
+    "COCO'da iscrowd=1, VOC'ta difficult=1 olan nesneler belirsiz ya da\nyığın hâlindedir; eğitimde gürültü yapabilirler.":
+        "Objects with iscrowd=1 in COCO or difficult=1 in VOC are unclear or\nin a crowd; they can add noise to training.",
+    "İkinci turdan itibaren 'kendi modelimden devam et' ile önceki turun best.pt'sini seç; sıfırdan eğitmek hem zaman kaybı hem de öğrenileni atmaktır.":
+        "From the second round on, use 'continue from my own model' with the previous best.pt; training from scratch wastes time and throws away what was learned.",
+    "Sızıntı uyarısını ciddiye al: train ve val aynı sahnenin karelerini paylaşıyorsa mAP gerçekte olduğundan yüksek çıkar ve model sahada seni yanıltır.":
+        "Take the leakage warning seriously: if train and val share frames of one scene, mAP looks better than it is and the model lets you down in the field.",
+    "Az veriyle ince ayarda ilk katmanları dondurmayı dene (10 civarı) — hazır modelin öğrendiği genel özellikler korunur.":
+        "When fine-tuning on little data, try freezing the first layers (around 10) — the general features of the ready-made model are kept.",
+    "Erken durdurma açıkken epoch'u cömert ver: eğitim iyileşme durunca kendiliğinden biter, boşuna beklemezsin.":
+        "With early stopping on, set epochs generously: training ends by itself once it stops improving.",
+    "Eğitilmiş modelin yokken kullan; sonucu Labelapp'te gözden geçir. İlk kullanımda internetten ~340 MB indirir.":
+        "Use it when you have no trained model; review the result in Labelapp. Downloads ~340 MB on first use.",
+    "sınıflandırma":
+        "classification",
+    "yönlü kutu":
+        "oriented boxes",
+    "poz":
+        "pose",
+    "segmentasyon":
+        "segmentation",
+    "gri tonlama":
+        "grayscale",
+    "derinlik":
+        "depth",
+    "anlamsal":
+        "semantic",
+    "metinle tespit":
+        "detection from text",
+
     # ── Ortak / menüler ──
     "Dosya": "File",
     "Düzen": "Edit",
@@ -641,7 +768,7 @@ SOZLUK = {
     "Bilgi": "Info",
     "İptal": "Cancel",
     "Sil": "Delete",
-    "Seç…": "Choose…",
+    "Seç…": "Pick…",
     "Klasör Seç": "Choose Folder",
     "Klasör Seç…": "Choose Folder…",
     "Klasörü Aç": "Open Folder",
@@ -680,10 +807,10 @@ SOZLUK = {
         "Use the player's current position as the start (S)",
     "Oynatıcının şimdiki konumunu bitiş yap (E)":
         "Use the player's current position as the end (E)",
-    "⤒ Başlangıca Git": "⤒ Go to Start",
+    "Başa Git": "To Start",
     "Oynatıcıyı başlangıç noktasına al (Shift+S)":
         "Move the player to the start point (Shift+S)",
-    "Bitişe Git ⤒": "Go to End ⤒",
+    "Sona Git": "To End",
     "Oynatıcıyı bitiş noktasına al (Shift+E)":
         "Move the player to the end point (Shift+E)",
     "Seçili aralık: —": "Selected range: —",
@@ -765,15 +892,17 @@ SOZLUK = {
     "Dosya > Video Aç ile başlayın": "Start with File > Open Video",
     "Kare Çıkarma Ayarları": "Frame Extraction Settings",
     "Belirli bir aralık kullan": "Use a specific range",
-    "📷  Kareleri Çıkar ve Kaydet": "📷  Extract and Save Frames",
+    "Kareleri Çıkar": "Extract Frames",
     "Son Çıkarma": "Last Extraction",
-    "📁  Klasörü Aç": "📁  Open Folder",
+    "Hazır ağırlık (aile, sürüm)": "Ready-made weights (family, version)",
+    "   (istemsiz — yazdığın metni yok sayar)": "   (no prompt — ignores your text)",
+    "Yeniden Adla": "Rename",
     "Video Dosyaları (*.mp4 *.avi *.mov *.mkv *.webm *.flv *.wmv);;"
     "Tüm Dosyalar (*)":
         "Video Files (*.mp4 *.avi *.mov *.mkv *.webm *.flv *.wmv);;"
         "All Files (*)",
     "Çıkarma başarısız.": "Extraction failed.",
-    "Kaç saniyede bir kare?": "One frame every how many seconds?",
+    "Kaç saniyede bir kare?": "Seconds between frames",
     "saniye": "seconds",
     "Görüntü formatı": "Image format",
     "Zaman formatı hatalı. Örnek: 00:13.500":
@@ -802,7 +931,7 @@ SOZLUK = {
     "Eğitime hazır yapı: images/ + labels/":
         "Training-ready layout: images/ + labels/",
     "data.yaml + classes.txt yaz": "Write data.yaml + classes.txt",
-    "Tespit yoksa boş .txt yaz": "Write an empty .txt when nothing is detected",
+    "Tespit yoksa boş .txt yaz": "Write an empty .txt if nothing is found",
     "Negatif örnek olarak eğitimde kullanılır":
         "Used in training as a negative example",
     "Çizimli önizlemeleri kaydet (predictions/)":
@@ -1168,8 +1297,7 @@ SOZLUK = {
     "hesaplanır":
         "How many frames per second per camera? Capacity is estimated "
         "from this",
-    "Referansla sapmayı ölç (ilk model referans)":
-        "Measure drift against the reference (first model is the reference)",
+    "Referansla sapmayı ölç (ilk model referans)": "Measure drift against the first model",
     "FP16/INT8 dönüşümü tahminleri bozdu mu? Etiket gerektirmez":
         "Did the FP16/INT8 conversion corrupt predictions? Needs no labels",
     "⏱  Hızı Ölç": "⏱  Measure Speed",
@@ -1237,8 +1365,7 @@ SOZLUK = {
     "Eğitim Başlat...": "Start Training...",
     # ── Oto Label: metinle sıfır-atış ──
     "Metinle Ara (sıfır-atış)": "Search by Text (zero-shot)",
-    "Sınıfları modelden değil, yazdığım metinden al":
-        "Take classes from my text, not from the model",
+    "Sınıfları yazdığım metinden al": "Take classes from my text",
     "aranacak nesneler, virgülle: forklift, baret, palet":
         "objects to find, comma separated: forklift, helmet, pallet",
     "Ağırlık": "Weights",
@@ -1336,15 +1463,6 @@ SOZLUK = {
         "a name or file path that is not in the list.\n\n"
         "The ones in parentheses are for non-detection tasks (pose, segmentation,\n"
         "classification); Boxify's data format is detection boxes.",
-    "Eğitilmiş modelin yokken kullan. Sonuç taslaktır: düşük eşikle "
-    "çalıştırıp Labelapp'te gözden geçirmek en hızlı yol.\n"
-    "İlk kullanımda internet gerekir: ağırlık ve metin gömme modeli "
-    "(~340 MB) inilir, ultralytics ayrıca 'clip' paketini kendisi kurar.":
-        "Use it when you have no trained model. The result is a draft: running "
-        "with a low threshold and reviewing in Labelapp is the fastest path.\n"
-        "The first run needs internet: the weights and the text embedding model "
-        "(~340 MB) are downloaded and ultralytics installs the 'clip' package "
-        "itself.",
     "Parametreler, epoch metrikleri ve ağırlıklar çıktı klasörünün\n"
     "altındaki mlflow/ dizinine yazılır. Sunucu gerekmez; incelemek\n"
     "için:  mlflow ui --backend-store-uri <çıktı>/mlflow\n\n"

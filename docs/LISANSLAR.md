@@ -2,12 +2,17 @@
 
 Boxify'ın kendi kodu MIT lisanslıdır (`LICENSE`). Çalışmak için kullandığı iki
 kütüphanenin lisansı daha sıkıdır ve ticari kullanımda belirleyici olan odur.
+Bütün bileşenlerin listesi [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md),
+lisansların tam metinleri [`LICENSES/`](../LICENSES/) içindedir. Aşağıda yalnızca
+kararı etkileyenler var.
 
 | Bileşen | Lisans | Ne demek |
 |---|---|---|
-| Boxify kodu | MIT | Serbestçe kullanılır, değiştirilir, dağıtılır |
+| Boxify kodu | MIT | Serbestçe kullanılır, değiştirilir, dağıtılır; telif satırı korunur |
+| Boxify adı ve logosu | Saklı | MIT kapsamında değil: [`MARKA.md`](../MARKA.md) |
 | `ultralytics` (YOLO, eğitim, export) | AGPL-3.0 | Dağıtılan ya da ağ üzerinden hizmet olarak sunulan yazılımın kaynak kodunu da açmayı gerektirir. Ultralytics, eğittiğin modelleri de bu kapsamda sayıyor |
 | `PyQt5` (arayüz) | GPL v3 | Uygulamayı kapalı kaynak dağıtmaya izin vermez |
+| SAM 3 ağırlığı (isteğe bağlı) | Meta'nın SAM License'ı | Boxify ile gelmez. Ticari kullanıma açık, ama askerî amaç, silah, nükleer ve casusluk kullanımı yasak; ağırlığı başkasına verirsen lisans metnini de eklemen gerekir |
 | SAM 2 ağırlıkları, OpenCV, MLflow | Apache-2.0 | Ek yük getirmez |
 
 ## Hangi durumda ne gerekir

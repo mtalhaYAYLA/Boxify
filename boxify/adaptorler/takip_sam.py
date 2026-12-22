@@ -1,4 +1,4 @@
-"""SAM 2 ile video takibi — `KutuZinciri`nin güçlü karşılığı.
+"""SAM 2 / SAM 3 ile video takibi — `KutuZinciri`nin güçlü karşılığı.
 
 Optik akış (takip_akis.py) kutuyu komşu kareden komşu kareye taşır; hata birikir ve
 nesne döner, biçim değiştirir ya da kısa süre kapanırsa zincir kopar. SAM 2
@@ -43,6 +43,56 @@ def model_hazir() -> bool:
         return os.path.getsize(model_yolu()) == MODEL_BOYUTU
     except OSError:
         return False
+
+
+# ── SAM 3 ────────────────────────────────────────────────────────────────────
+# Meta ağırlığı ancak izin isteyene veriyor, bu yüzden SAM 2 gibi indirilemez:
+# kullanıcı dosyayı kendisi indirir, burada yalnızca yeri hatırlanır (3 GB'lık
+# dosya kopyalanmaz).
+
+SAM3_SAYFASI = "https://huggingface.co/facebook/sam3"
+
+
+def sam3_yolu() -> str:
+    """Seçilmiş SAM 3 ağırlığı; yoksa ya da silinmişse ''."""
+    for yol in (proje.ayar_oku("sam3_yolu", ""),
+                os.path.join(proje.AYAR_DIZIN, "modeller", "sam3.pt")):
+        if yol and os.path.isfile(yol):
+            return yol
+    return ""
+
+
+def sam3_sec(yol: str):
+    """Dosyayı doğrula ve hatırla; uygun değilse ValueError."""
+    sam3_dogrula(yol)
+    proje.ayar_yaz("sam3_yolu", os.path.abspath(yol))
+
+
+def sam3_dogrula(yol: str):
+    """Bu dosya video takibi yapabilen SAM 3 ağırlığı mı?
+
+    ultralytics eksik ağırlığı sessizce geçiyor: yanlış dosya hata vermez,
+    rastgele kutular üretir. O yüzden içeriğine burada bakılıyor.
+    """
+    import torch
+    try:
+        icerik = torch.load(yol, map_location="cpu", weights_only=True, mmap=True)
+    except Exception as e:
+        raise ValueError("Dosya okunamadı; indirme yarım kalmış olabilir.") from e
+    if isinstance(icerik, dict) and isinstance(icerik.get("model"), dict):
+        icerik = icerik["model"]
+    adlar = [str(k) for k in icerik] if isinstance(icerik, dict) else []
+    if any(a.startswith("tracker.model.") for a in adlar):
+        raise ValueError("Bu SAM 3.1 dosyası; video takibi henüz desteklenmiyor. "
+                         "sam3.pt dosyasını seç.")
+    if not (any(a.startswith("tracker.maskmem_backbone") for a in adlar)
+            and any(a.startswith("detector.") for a in adlar)):
+        raise ValueError("Bu dosya SAM 3 ağırlığı değil. sam3.pt dosyasını seç.")
+
+
+def zincir_ac(motor: str, ilk_kare, kutular):
+    """'sam' ya da 'sam3' için takip zinciri."""
+    return (Sam3Zinciri if motor == "sam3" else SamZinciri)(ilk_kare, kutular)
 
 
 def kullanilabilir() -> bool:
@@ -109,6 +159,8 @@ def maske_kutusu(maske):
 class SamZinciri(Takipci):
     """Kutuları SAM 2 hafızasıyla kare kare taşır."""
 
+    IMGSZ = 1024
+
     def __init__(self, ilk_kare, kutular, cihaz=None):
         self.kutular = [self._duzelt(k) for k in kutular]
         self.canli = list(range(len(self.kutular)))
@@ -141,18 +193,22 @@ class SamZinciri(Takipci):
         return min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
 
     @staticmethod
-    def _hazirla(cihaz):
+    def _tahminci():
         from ultralytics.models.sam import SAM2VideoPredictor
+        return SAM2VideoPredictor, model_yolu()
+
+    def _hazirla(self, cihaz):
+        sinif, agirlik = self._tahminci()
         from .cikarim import kullanim_bildirimini_kapat
         kullanim_bildirimini_kapat()
-        ayar = dict(model=model_yolu(), imgsz=1024, conf=0.25, verbose=False,
+        ayar = dict(model=agirlik, imgsz=self.IMGSZ, conf=0.25, verbose=False,
                     save=False, task="segment", mode="predict")
         if cihaz is not None:
             ayar["device"] = cihaz
-        t = SAM2VideoPredictor(overrides=ayar)
+        t = sinif(overrides=ayar)
         t.setup_model(None, verbose=False)
-        t.imgsz = [1024, 1024]
-        t.model.set_imgsz((1024, 1024))
+        t.imgsz = [self.IMGSZ, self.IMGSZ]
+        t.model.set_imgsz((self.IMGSZ, self.IMGSZ))
         return t
 
     def birak(self):
@@ -235,3 +291,21 @@ class SamZinciri(Takipci):
             sonuc.append((i, k, guven))
         self.bitti = not self.canli
         return sonuc
+
+
+class Sam3Zinciri(SamZinciri):
+    """Aynı takip, SAM 3 ağırlığıyla. Güven kuralları ve sonuç biçimi ortak."""
+
+    IMGSZ = 1008                 # modelin sabit girdi boyutu (72 × 14)
+
+    @staticmethod
+    def _tahminci():
+        try:
+            from ultralytics.models.sam import SAM3VideoPredictor
+        except ImportError as e:
+            raise RuntimeError("SAM 3 için ultralytics güncellenmeli: "
+                               "pip install -U ultralytics") from e
+        yol = sam3_yolu()
+        if not yol:
+            raise RuntimeError("SAM 3 dosyası bulunamadı; yeniden seç.")
+        return SAM3VideoPredictor, yol
