@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Katmanlar arasında dolaşan veri tipleri.
 
 Hepsi sade veri: ne Qt tipi, ne torch tensörü, ne SDK nesnesi. Bir kaynağın

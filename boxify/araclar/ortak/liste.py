@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Açılır listelerin (QComboBox) ortak düzeltmesi."""
 
 from PyQt5.QtCore import QEvent, QObject, Qt

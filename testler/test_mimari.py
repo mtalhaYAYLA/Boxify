@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Çekirdek + adaptör mimarisi — portlar gerçekten değiştirilebilir mi?
 
 Hexagonal mimarinin tek somut vaadi şudur: çekirdek dış dünyayı bilmez ve bir

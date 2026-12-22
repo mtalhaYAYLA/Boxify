@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Bu bilgisayar Boxify için hazır mı?
 
 İki yerden kullanılır: uygulamadaki Sistem Denetimi sayfası ve arayüz hiç

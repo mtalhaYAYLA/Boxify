@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Model Karşılaştır — aynı video üzerinde 1-3 YOLO modelinin
 çıktısını yan yana (ya da alt alta) kıyaslar.
 

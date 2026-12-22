@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Sızıntısız (grup bazlı) train/val/test bölmesi — tek doğru kaynak.
 
 Bu atölyedeki görseller ardışık video karelerinden geliyor: komşu kareler

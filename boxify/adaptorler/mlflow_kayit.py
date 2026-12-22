@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """MLflow'a ölçüm kaydı — Boxify'ın ölçüm üreten araçları için ortak katman.
 
 Neden ortak: Eğitim dışında üç araç daha sayı üretiyor (Model Karşılaştır'ın

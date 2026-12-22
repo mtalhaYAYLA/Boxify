@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Yol hafizasi: diyalog son kullanilan yerden aciliyor mu, alanlar birbirine karisiyor mu?"""
 
 import os

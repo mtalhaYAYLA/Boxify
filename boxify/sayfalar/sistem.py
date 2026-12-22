@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Sistem Denetimi sayfası — eksik varsa ne olduğunu ve çözüm komutunu gösterir."""
 
 from PyQt5.QtCore import QThread, Qt, pyqtSignal

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """İlgi alanı (ROI) — karenin yalnızca işe yarayan bölgesiyle çalış.
 
 Fabrika kamerasının gördüğü alanın çoğu zaman yarısı alakasızdır: komşu hat,

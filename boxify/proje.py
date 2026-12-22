@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Son kullanılan klasör hafızası — 33 dosya seçim diyalogu için.
 
 Boxify'da bir tur şöyle geçiyor: videoyu kırp → kare çıkar → oto etiketle →

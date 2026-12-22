@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Doğruluk Kıyası'nın Qt'den bağımsız kısmı: okuma, eşleme, ölçüm, rapor.
 
 Pencere ve iş parçacığı `dogruluk_kiyasi.py`'de; burada yalnızca veriyle

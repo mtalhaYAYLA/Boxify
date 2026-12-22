@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Kutu geometrisi — örtüşme ve eşleştirme.
 
 Kutular burada hep (x1, y1, x2, y2) biçiminde; piksel ya da normalize olması

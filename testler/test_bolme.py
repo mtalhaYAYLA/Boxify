@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Sızıntısız bölme — projenin en pahalıya mal olabilecek hatasının nöbetçisi.
 
 Boxify'da görseller ardışık video karelerinden gelir; komşu kareler birbirinin

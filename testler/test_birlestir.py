@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Birlestirme testi: sinif id'leri CAKISAN iki veri seti dogru esleniyor mu?
 
 Set A: 0=kamyon, 1=tir

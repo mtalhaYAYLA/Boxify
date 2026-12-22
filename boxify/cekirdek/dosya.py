@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Veri seti dosya düzeni — görseller nerede, etiketi hangisi, adı ne olsun.
 
 Bu soruların cevabı bütün araçlarda aynı olmalı. Her araç kendi cevabını

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """İpuçları sayfası — genel sistemin nasıl çalıştığı ve her aracın püf noktaları.
 
 İçerik araç kaydından (ARACLAR) beslenir; yeni araç eklendiğinde ipuçları

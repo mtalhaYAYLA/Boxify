@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Eğitimden önce veri denetimi: saatler süren koşu boşa gitmesin.
 
 ultralytics bozuk etiketi ve modelde olmayan sınıfı hata vermeden atlar:

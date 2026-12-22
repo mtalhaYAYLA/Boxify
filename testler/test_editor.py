@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Labelapp editörü — sınıf paneli, yapışkan sınıf, kısayollar, görsel silme.
 
 Bu testlerin ortak derdi tek bir soru: **etiketleme akışı kesiliyor mu?**

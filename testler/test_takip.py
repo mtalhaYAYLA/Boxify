@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Takip destekli etiketleme — kutu doğru yere mi taşınıyor?
 
 Takip bir tahmindir ve yanlış kutuyu sessizce etiket dosyasına yazmak, hiç

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Beklenmeyen hata uygulamayı kapatmasın.
 
 PyQt5, bir düğmenin ya da iş parçacığının içinden yakalanmamış hata çıkınca

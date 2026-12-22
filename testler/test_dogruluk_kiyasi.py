@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Doğruluk Kıyası uçtan uca testi: sahte YOLO + gerçek pencere.
 
 İki kip sınanıyor: data.yaml ile ölçüm (sınıf eşleme dahil) ve data.yaml
