@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Eğitimi ayrı bir Python sürecinde koşan işçi.
 
 Ayrı süreç, çünkü "Durdur" eğitimi hemen kesebilsin ve GPU belleği geri

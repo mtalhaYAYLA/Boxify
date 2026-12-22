@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Ana sayfa — araçları kartlar halinde gösterir, tıklayınca aracı açar."""
 
 import os

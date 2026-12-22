@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """YOLO etiket dosyası (.txt) — okuma, denetleme ve yazmanın tek yeri.
 
 Bir satır üç biçimde olabilir:

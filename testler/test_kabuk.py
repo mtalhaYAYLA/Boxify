@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Boxify kabugu testi: gercek olay dongusu, tum araclari yukle, gecis yap."""
 
 import os

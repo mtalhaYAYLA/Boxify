@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Eğitim kararları: hazır ayarlar, görev türü, skor okuma, hatayı açıklama.
 
 Hiçbiri modeli çalıştırmaz; hepsi "ne seçilmeli, çıkan ne demek" sorusunun

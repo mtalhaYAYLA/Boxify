@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Çıkarım motoru adaptörleri — modele açılan tek kapı.
 
 Tespit isteyen araç `motor_ac(...)` ile bir `CikarimMotoru` alır ve hangi

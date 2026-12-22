@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Ortak model seçici — hangi ağırlıkla çalışılacağını iki adımda sorar.
 
 Neden ayrı bir modül: aynı soru iki yerde soruluyordu (Eğitim aracı ve

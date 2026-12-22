@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Kutuları Taşı — yöntem seçimi, arka plan işçisi ve ilerleme penceresi."""
 
 from PyQt5.QtCore import QThread, pyqtSignal

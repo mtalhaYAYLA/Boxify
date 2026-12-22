@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """data.yaml ve sınıf adları — okuma ve yazmanın tek yeri.
 
 Dosya elle birleştirilmez, PyYAML ile yazılır: `a: b`, `# no` ya da `no` gibi

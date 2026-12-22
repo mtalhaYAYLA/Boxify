@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Boxify — YOLO veri hazırlama ve model yaşam döngüsü atölyesi.
 
 Kendi nesnelerin için (balon, araç, ürün, kusur… ne olursa) veri seti

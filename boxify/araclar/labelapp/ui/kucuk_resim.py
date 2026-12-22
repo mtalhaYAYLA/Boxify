@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Resim listesi için küçük resim (thumbnail) üretici.
 
 Neden arka planda: 500 karelik bir klasörde küçük resimleri liste kurulurken

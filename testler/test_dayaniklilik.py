@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Labelapp tuvali ve dayanıklılık — fare ile kutu çizme gerçekten çalışıyor mu?
 
 Labelapp'in tuvali uzun süre "başsız test edilemez" diye kenarda kaldı. Oysa

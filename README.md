@@ -61,7 +61,7 @@ TensorRT ve OpenVINO isteğe bağlıdır (yalnızca o export biçimleri için).
 > doğrusunu kurar; elle kurduysan `python boxify.py --denetle` gereken komutu yazar.
 
 > **Şirkette ya da satarak kullanacaksan** önce [`docs/LISANSLAR.md`](docs/LISANSLAR.md) sayfasını oku:
-> ultralytics AGPL-3.0, PyQt5 GPL-3.0 lisanslıdır. Bütün bileşenler:
+> Boxify ve ultralytics AGPL-3.0, PyQt5 GPL-3.0 lisanslıdır; kapalı kaynak için [`TICARI-LISANS.md`](TICARI-LISANS.md). Bütün bileşenler:
 > [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), tam metinler: [`LICENSES/`](LICENSES/).
 
 Ayrıca sistemde **ffmpeg** kurulu olmalı — Video Kırpıcı ve Kare Alıcı işi ona yaptırır.
@@ -221,6 +221,7 @@ git checkout main        # güncele dön
 
 ### Sıradaki sürüm
 
+- **Lisans AGPL-3.0 oldu**, kapalı kaynak kullanım için ticari lisans seçeneği eklendi. `v5.0.0` ve öncesi MIT kalır.
 - **◈ Eğitim artık koşudan önce veriyi denetliyor.** Olmayan sınıf numarası, eksik ya da bozuk etiket,
   val'de hiç örneği olmayan sınıf ve sızıntı baştan söyleniyor. Hazır ayarlar (hızlı / dengeli / en iyi),
   yön önemliyse aynalamayı kapatma, sınıf bazında sonuç ve varsa test bölümü skoru eklendi. Bellek
@@ -828,8 +829,9 @@ BGR'ye çevir).
 ```
 Boxify/
 ├── README.md                 # bu dosya
-├── LICENSE                   # MIT (özgün kod) + bütünleşik dağıtım notu
-├── LICENSES/                 # AGPL, GPL, LGPL ve Apache tam metinleri
+├── LICENSE                   # AGPL-3.0
+├── TICARI-LISANS.md          # kapalı kaynak kullanım için ikinci seçenek
+├── LICENSES/                 # AGPL, GPL, LGPL, Apache tam metinleri ve eski sürümlerin MIT'si
 ├── THIRD-PARTY-NOTICES.md    # bileşenler ve lisansları
 ├── MARKA.md                  # ad ve logo kullanımı
 ├── CONTRIBUTING.md           # katkı kuralları
@@ -952,10 +954,15 @@ tag'e geçebilirsin — bkz. [Sürüm geçmişi](#sürüm-geçmişi).
 
 ## Lisans
 
-Boxify'ın özgün kaynak kodu [MIT](LICENSE) lisanslıdır. Uygulama AGPL-3.0 (Ultralytics) ve GPL-3.0 (PyQt5)
-bileşenlerle birlikte çalıştığı için derlenmiş ya da bütünleşik dağıtımlar bu lisansların hükümlerine tabidir.
+Copyright (c) 2026 Muhammed Talha YAYLA
+
+Boxify [AGPL-3.0](LICENSE) lisanslıdır: kullanabilir, değiştirebilir ve dağıtabilirsin; dağıttığın ya da
+değiştirip ağ üzerinden kullandırdığın sürümün kaynağını da aynı lisansla açman gerekir. Kaynağını açmak
+istemeyenler için **ticari lisans** var: [`TICARI-LISANS.md`](TICARI-LISANS.md).
+
+`v5.0.0` ve öncesi MIT lisansıyla yayımlandı ve öyle kalır.
 
 - [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) — kullanılan bileşenler ve lisansları
 - [`LICENSES/`](LICENSES/) — lisansların tam metinleri
 - [`docs/LISANSLAR.md`](docs/LISANSLAR.md) — şirkette kullanırken ya da satarken ne gerekir
-- [`MARKA.md`](MARKA.md) — "Boxify" adı ve logosu MIT kapsamında değildir
+- [`MARKA.md`](MARKA.md) — "Boxify" adı ve logosu AGPL kapsamında değildir

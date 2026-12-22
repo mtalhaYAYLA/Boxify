@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Görseli Qt'ye, eğitimin gördüğü yönde okumak.
 
 Telefonla çekilen fotoğrafın "yan çevir" bilgisi EXIF'te durur. Qt bunu

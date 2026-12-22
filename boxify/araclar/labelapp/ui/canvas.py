@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 from PyQt5.QtWidgets import QWidget, QSizePolicy, QMenu, QAction
 from PyQt5.QtCore import Qt, QRect, QPoint, QEvent, pyqtSignal
 from PyQt5.QtGui import QPainter, QPixmap, QColor, QPen, QFont

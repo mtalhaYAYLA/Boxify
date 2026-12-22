@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Boxify çekirdeği — arayüzden ve donanımdan bağımsız sözleşmeler.
 
 Buraya yalnızca standart kütüphane, numpy ve PyYAML girer; PyQt5, OpenCV,

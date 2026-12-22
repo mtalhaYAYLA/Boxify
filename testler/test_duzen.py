@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Araçların panel düzeni birbiriyle tutarlı mı?
 
 Dokuz araç aynı kabuğun içinde ve kullanıcı bir tur boyunca aralarında gidip

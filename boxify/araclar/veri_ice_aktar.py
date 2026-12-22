@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """COCO / Pascal VOC veri setini YOLO biçimine çevirir.
 
 Boxify'ın etiket biçimi baştan beri YOLO txt. Dışarıdan gelen veri setleri ise

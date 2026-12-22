@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Oto Label — elindeki YOLO modeliyle fotoğrafları tek tek etiketleyip
 YOLO formatında kaydeder. Çıktı doğrudan yeniden eğitim için kullanılabilir.
 
