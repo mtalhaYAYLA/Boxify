@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Eğitim akışı — saatler süren koşu boşa gitmesin.
 
 ultralytics bozuk etiketi, modelde olmayan sınıfı ve taşınmış veri setini ya

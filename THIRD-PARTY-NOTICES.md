@@ -1,11 +1,12 @@
 # Üçüncü taraf bileşenler
 
-Boxify'ın özgün kaynak kodu [MIT](LICENSE) lisanslıdır. Aşağıdaki bileşenler kendi sahiplerine aittir ve
+Boxify'ın özgün kaynak kodu [AGPL-3.0](LICENSE) ya da [ticari lisansla](TICARI-LISANS.md) sunulur. Aşağıdaki bileşenler kendi sahiplerine aittir ve
 kendi lisanslarıyla kullanılır. **Hiçbiri bu depoda dağıtılmaz**; kurulumda ya da ilk kullanımda kendi
 kaynağından iner. Tam lisans metinleri [`LICENSES/`](LICENSES/) klasöründedir.
 
 Ultralytics (AGPL-3.0) ve PyQt5 (GPL-3.0) çalışma zamanında uygulamayla birleştiği için, uygulamanın
-derlenmiş ya da bütünleşik dağıtımları AGPL-3.0 / GPL-3.0 hükümlerine tabidir. Pratikte ne gerektiği:
+derlenmiş ya da bütünleşik dağıtımları AGPL-3.0 / GPL-3.0 hükümlerine tabidir; Boxify'ın ticari lisansı
+bunu değiştirmez. Pratikte ne gerektiği:
 [`docs/LISANSLAR.md`](docs/LISANSLAR.md).
 
 ## Zorunlu bileşenler

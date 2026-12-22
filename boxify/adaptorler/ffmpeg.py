@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """ffmpeg varlık denetimi ve platforma uygun kurulum ipucu.
 
 Video Kırpıcı ve Kare Alıcı işlerini ffmpeg'e yaptırıyor. ffmpeg bir Python

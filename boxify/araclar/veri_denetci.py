@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Veri Denetçi — YOLO veri setini denetler, yakın-kopyaları bulur,
 sızıntısız (grup bazlı) train/val/test bölmesi üretir.
 

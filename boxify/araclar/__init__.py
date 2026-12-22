@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Araç kaydı — kenar çubuğu, ana sayfa ve ipuçları sayfası bu listeden beslenir.
 
 Her araç kendi modülünde bir MainWindow sınıfı sunar; modül ancak araç ilk kez

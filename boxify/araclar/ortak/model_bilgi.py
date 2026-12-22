@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Model üstverisi (sınıf adları) için arka plan yükleyici.
 
 `from ultralytics import YOLO` ilk çağrıldığında torch'u da içeri alır ve bu

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Kutunun üstünde açılan sınıf editörü.
 
 Neden var: sınıf atamak için sağ panele gitmek, kutu çizme ritmini her seferinde

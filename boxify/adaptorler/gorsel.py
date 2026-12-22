@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Görsel dosyaları — okuma, yazma, boyut, parmak izi ve kutu çizimi.
 
 `cv2.imread` / `cv2.imwrite` burada bilerek kullanılmıyor: Windows'ta yolunda

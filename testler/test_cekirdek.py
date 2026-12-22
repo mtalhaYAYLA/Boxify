@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Çekirdek kuralları ve bir kez yaşanmış hataların nöbetçisi.
 
 Buradaki maddelerin çoğu gerçekten olmuş veri kayıplarıdır: Labelapp'te kareye

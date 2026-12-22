@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Kutuyu sonraki karelere taşıma — optik akışla takip.
 
 Boxify'da veri ardışık video karelerinden geliyor: 40 karelik bir klipte aynı

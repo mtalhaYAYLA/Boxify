@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Video Kırpıcı ve Kare Alıcı, gerçek ffmpeg ile.
 
 ffmpeg sistem paketi olduğu için geliştirme makinesinde olmayabilir; o zaman

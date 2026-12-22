@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Boxify kabuğu: kenar çubuğu + sayfa yığını.
 
 Araç pencereleri (her biri kendi modülünde bir QMainWindow) ilk açılışta

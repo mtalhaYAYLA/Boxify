@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Araçlarda aynı görünen "MLflow'a da kaydet" kutusu."""
 
 from PyQt5.QtWidgets import QCheckBox

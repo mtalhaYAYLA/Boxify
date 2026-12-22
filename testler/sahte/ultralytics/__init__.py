@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Testler icin sahte ultralytics: gercek YOLO API'sinin kullanilan kismi."""
 import os
 import numpy as np

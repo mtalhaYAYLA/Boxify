@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """SAM 2 / SAM 3 ile video takibi — `KutuZinciri`nin güçlü karşılığı.
 
 Optik akış (takip_akis.py) kutuyu komşu kareden komşu kareye taşır; hata birikir ve

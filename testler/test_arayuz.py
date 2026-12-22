@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Arayüz bakışta anlaşılıyor mu — görünen her denetim işini gösteriyor mu.
 
 Temada liste oku unutulduğu için açılır listeler düz yazı alanı gibi duruyor,

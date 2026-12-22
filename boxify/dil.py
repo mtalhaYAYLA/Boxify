@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Boxify dil eklentisi — TR/EN arayüz dili desteği.
 
 Eklenti yaklaşımı: araç modüllerinin koduna dokunulmaz. İngilizce seçiliyken

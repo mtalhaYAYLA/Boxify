@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Dayanıklılık (soak) ölçümü — "hızlı mı" değil, "uzun koşuda ayakta mı".
 
 Hız ölçümü birkaç yüz karede ne kadar sürdüğünü söyler. Sahaya giden bir

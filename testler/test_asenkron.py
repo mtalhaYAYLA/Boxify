@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """oto_label ve hata_analizi'nde sinif okuma ARKA PLANDA mi?
 Sahte ultralytics'e yapay gecikme koyup arayuzun bloke olup olmadigini olcuyoruz."""
 

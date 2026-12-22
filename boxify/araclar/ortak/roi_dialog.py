@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """ROI çizim penceresi — örnek kare üzerinde poligon çiz.
 
 Etkileşim bilerek az kurallı tutuldu: sol tık nokta koyar, çift tık ya da

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Kare kaynağı adaptörleri ve adresten kaynak seçen fabrika.
 
 Adres biçimi bilerek tek satırlık: kullanıcı bir metin yazıyor, hangi

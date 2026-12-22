@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Veri seti birleştirme + sınıf eşleme.
 
 İkinci turda kaçınılmaz olan iş: elinde farklı zamanlarda toplanmış birden çok

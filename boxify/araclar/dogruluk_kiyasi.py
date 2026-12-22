@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Doğruluk Kıyası — iki ya da daha fazla .pt modelini kıyaslar, MLflow'a yazar.
 
 Model Karşılaştır aynı videoda modelleri yan yana gösterir ama etiket

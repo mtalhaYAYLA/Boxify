@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """GStreamer/glib çakışması düzeltmesi — yalnızca Linux'ta anlamlı.
 
 Sorun: conda ortamının kendi glib'i ile sistemin gstreamer eklentileri

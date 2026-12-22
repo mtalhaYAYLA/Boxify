@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Dort kombinasyonun hepsi: {TR,EN} x {acik,koyu} — 9 arac aciliyor mu, metin okunuyor mu."""
 
 import os

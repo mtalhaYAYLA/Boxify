@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Testlerin ortak altyapısı: yol kurulumu, sahte veri üretimi, küçük yardımcılar.
 
 Testler depoyla birlikte gelir ve dış veri istemez — ihtiyaç duydukları video,

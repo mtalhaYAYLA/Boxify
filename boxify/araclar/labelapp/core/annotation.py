@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Muhammed Talha YAYLA
+# SPDX-License-Identifier: AGPL-3.0-only
 """Tek görselin etiketi: kutular, dosyadaki yeri, okuma ve kaydetme.
 
 Kural: **bakmak dosyayı değiştirmez.** Kare kare gezerken dosya ancak kutular
