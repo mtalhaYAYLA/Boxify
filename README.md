@@ -61,7 +61,8 @@ TensorRT ve OpenVINO isteğe bağlıdır (yalnızca o export biçimleri için).
 > doğrusunu kurar; elle kurduysan `python boxify.py --denetle` gereken komutu yazar.
 
 > **Şirkette ya da satarak kullanacaksan** önce [`docs/LISANSLAR.md`](docs/LISANSLAR.md) sayfasını oku:
-> ultralytics AGPL, PyQt5 GPL lisanslıdır.
+> ultralytics AGPL-3.0, PyQt5 GPL-3.0 lisanslıdır. Bütün bileşenler:
+> [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), tam metinler: [`LICENSES/`](LICENSES/).
 
 Ayrıca sistemde **ffmpeg** kurulu olmalı — Video Kırpıcı ve Kare Alıcı işi ona yaptırır.
 ffmpeg bir Python paketi değil, sistem paketidir; `pip` onu kuramaz:
@@ -827,14 +828,18 @@ BGR'ye çevir).
 ```
 Boxify/
 ├── README.md                 # bu dosya
-├── LICENSE
+├── LICENSE                   # MIT (özgün kod) + bütünleşik dağıtım notu
+├── LICENSES/                 # AGPL, GPL, LGPL ve Apache tam metinleri
+├── THIRD-PARTY-NOTICES.md    # bileşenler ve lisansları
+├── MARKA.md                  # ad ve logo kullanımı
+├── CONTRIBUTING.md           # katkı kuralları
 ├── boxify.py                 # başlatıcı (glib düzeltmesi + dil yamaları + QApplication)
 ├── requirements.txt
 ├── ikon.png                  # uygulama ikonu
 ├── kur.sh                    # macOS (Boxify.app) ve Linux (boxify.desktop) kurulumu
 ├── kur.bat / kur.ps1         # Windows masaüstü + Başlat Menüsü kısayolu
 ├── gorseller/                # ekran görüntüleri
-├── testler/                  # 21 test + sahte ultralytics + calistir.sh
+├── testler/                  # 24 test + sahte ultralytics + calistir.sh
 ├── docs/MIMARI.md            # mimari rehberi: katmanlar, portlar, "yeni X nasıl eklenir"
 └── boxify/
     ├── __init__.py           # sürüm bilgisi (5.0.0)
@@ -942,3 +947,15 @@ tag'e geçebilirsin — bkz. [Sürüm geçmişi](#sürüm-geçmişi).
   karşılığı olmayan metin (dosya yolu, sınıf adı…) olduğu gibi kalır. Türkçe moddayken hiçbir yama
   kurulmaz. Yeni dil eklemek için `boxify/dil.py` içindeki `SOZLUK`/`KALIPLAR` yapısına bir sözlük
   eklemek ve `DILLER`'i genişletmek yeterlidir.
+
+---
+
+## Lisans
+
+Boxify'ın özgün kaynak kodu [MIT](LICENSE) lisanslıdır. Uygulama AGPL-3.0 (Ultralytics) ve GPL-3.0 (PyQt5)
+bileşenlerle birlikte çalıştığı için derlenmiş ya da bütünleşik dağıtımlar bu lisansların hükümlerine tabidir.
+
+- [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) — kullanılan bileşenler ve lisansları
+- [`LICENSES/`](LICENSES/) — lisansların tam metinleri
+- [`docs/LISANSLAR.md`](docs/LISANSLAR.md) — şirkette kullanırken ya da satarken ne gerekir
+- [`MARKA.md`](MARKA.md) — "Boxify" adı ve logosu MIT kapsamında değildir
