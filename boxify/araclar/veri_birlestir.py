@@ -258,7 +258,7 @@ class BirlestirDialog(QDialog):
         self.out_edit.setPlaceholderText("birleştirilmiş setin yazılacağı klasör")
         h3.addWidget(self.out_edit, 1)
         b_out = QPushButton("Seç…")
-        b_out.setFixedWidth(60)
+        b_out.setFixedWidth(68)
         b_out.clicked.connect(self._out_sec)
         h3.addWidget(b_out)
         v3.addLayout(h3)

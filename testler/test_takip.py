@@ -219,6 +219,21 @@ def sam_arayuz_testi(r, w):
     finally:
         takip_sam.SamZinciri, takip_sam.model_hazir = eski
 
+    from boxify.araclar.labelapp.ui.tasima import TasimaDialog
+    eski = takip_sam.sam3_yolu, takip_sam.kullanilabilir
+    takip_sam.kullanilabilir = lambda: True
+    try:
+        for yol, motor in (("", "sam"), ("/x/sam3.pt", "sam3")):
+            takip_sam.sam3_yolu = lambda y=yol: y
+            p = TasimaDialog(100)
+            r.kontrol(p.sam3_rb.isEnabled() == bool(yol) and p.secim() == (motor, 50),
+                      f"SAM 3 dosyası {'varsa seçili geliyor' if yol else 'yoksa SAM 2 kullanılıyor'}",
+                      str(p.secim()))
+            p.akis_rb.setChecked(True)
+            r.kontrol(p.secim() == ("akis", 8), "hızlı takipte kare sayısı düşüyor")
+    finally:
+        takip_sam.sam3_yolu, takip_sam.kullanilabilir = eski
+
     import numpy as np
     m = np.zeros((100, 100), bool)
     m[20:50, 30:70] = True

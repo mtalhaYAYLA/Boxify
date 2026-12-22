@@ -49,7 +49,7 @@ class LabelPanel(QWidget):
 
         # Yeniden Adlandır / Renk Değiştir
         row2 = QHBoxLayout()
-        rename_btn = QPushButton("Adını Değiştir")
+        rename_btn = QPushButton("Yeniden Adla")
         rename_btn.clicked.connect(self._rename_current)
         color_btn = QPushButton("Renk")
         color_btn.clicked.connect(self._recolor_current)

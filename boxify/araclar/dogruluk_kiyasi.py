@@ -510,7 +510,7 @@ class MainWindow(QMainWindow):
         self.start_btn.setStyleSheet(
             "QPushButton{background:#2e6da4; color:#f5f8fb; font-weight:bold; font-size:13px;"
             "border:1px solid #275b8c; border-radius:4px; padding:8px 12px;}"
-            "QPushButton:disabled{background:#c5d0dc; color:#eef2f6; border-color:#c5d0dc;}")
+            "QPushButton:disabled{background:#eceff3; color:#9aa5b1; border-color:#c9d1da;}")
         self.start_btn.clicked.connect(self._baslat)
         sv.addWidget(self.start_btn)
         h = QHBoxLayout()
@@ -535,7 +535,7 @@ class MainWindow(QMainWindow):
         edit.setStyleSheet("font-size:11px; font-family:monospace;")
         h.addWidget(edit, 1)
         b = QPushButton("Seç…")
-        b.setFixedWidth(60)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h

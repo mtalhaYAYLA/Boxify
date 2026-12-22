@@ -169,6 +169,13 @@ class MainWindow(QMainWindow):
         self._connect_player()
         self._check_ffmpeg()
 
+    @staticmethod
+    def _dar_etiket(metin: str) -> QLabel:
+        """Alt alta satırlarda kutular aynı hizadan başlasın."""
+        e = QLabel(metin)
+        e.setMinimumWidth(60)
+        return e
+
     def _check_ffmpeg(self):
         """ffmpeg eksikse kare çıkarmayı kapat ve sebebini durum çubuğunda söyle.
 
@@ -305,17 +312,19 @@ class MainWindow(QMainWindow):
         cv_.addWidget(self.kaynak_edit)
 
         satir_c = QHBoxLayout()
-        satir_c.addWidget(QLabel("Adet"))
+        satir_c.addWidget(self._dar_etiket("Adet"))
         self.canli_adet = QSpinBox()
         self.canli_adet.setRange(1, 100000)
         self.canli_adet.setValue(50)
-        satir_c.addWidget(self.canli_adet)
-        satir_c.addWidget(QLabel("Aralık"))
+        satir_c.addWidget(self.canli_adet, 1)
+        cv_.addLayout(satir_c)
+        satir_c = QHBoxLayout()      # ikisi tek satıra sığmıyor
+        satir_c.addWidget(self._dar_etiket("Aralık"))
         self.canli_aralik = QDoubleSpinBox()
         self.canli_aralik.setRange(0.05, 600.0)
         self.canli_aralik.setValue(1.0)
         self.canli_aralik.setSuffix(" sn")
-        satir_c.addWidget(self.canli_aralik)
+        satir_c.addWidget(self.canli_aralik, 1)
         cv_.addLayout(satir_c)
 
         self.canli_btn = QPushButton("● Canlı Yakala")
@@ -396,7 +405,7 @@ class MainWindow(QMainWindow):
         gv.addWidget(self.progress_bar)
 
         # Çıkar butonu
-        self.extract_btn = QPushButton("📷  Kareleri Çıkar ve Kaydet")
+        self.extract_btn = QPushButton("Kareleri Çıkar")
         self.extract_btn.setStyleSheet(
             "background:#2e6da4; color:#f5f8fb; font-weight:bold; padding:8px;")
         self.extract_btn.clicked.connect(self._do_extract)
@@ -413,7 +422,7 @@ class MainWindow(QMainWindow):
         self.result_lbl.setStyleSheet("color:#6b7686; font-size:11px;")
         gv2.addWidget(self.result_lbl)
 
-        self.open_folder_btn = QPushButton("📁  Klasörü Aç")
+        self.open_folder_btn = QPushButton("Klasörü Aç")
         self.open_folder_btn.clicked.connect(self._open_output_folder)
         self.open_folder_btn.setEnabled(False)
         gv2.addWidget(self.open_folder_btn)
@@ -602,7 +611,7 @@ class MainWindow(QMainWindow):
         self._last_out_dir = out_dir
         self.open_folder_btn.setEnabled(True)
         self.result_lbl.setText(
-            f"✅ {count} kare kaydedildi\n📁 {out_dir}")
+            f"✅ {count} kare kaydedildi\n{out_dir}")
         self.status.showMessage(f"{count} kare kaydedildi: {out_dir}")
 
     def _on_extract_error(self, msg: str):

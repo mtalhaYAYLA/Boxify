@@ -29,6 +29,7 @@ from .ortak.mlflow_kutusu import onay_kutusu
 from .ortak.model_bilgi import SinifYukleyici, sinif_ozeti, cihaz_combo_doldur
 from ..adaptorler import gorsel, motor_ac
 from ..adaptorler.mlflow_kayit import kaydet as mlflow_kaydet
+from ..dil import tr
 from ..cekirdek import Kare, etiket, veri_yaml
 from ..cekirdek import roi as roi_modulu
 from ..cekirdek.dosya import egitim_etiketi, etiket_bul, gorselleri_listele
@@ -290,7 +291,7 @@ class PreviewCanvas(QWidget):
         p.fillRect(self.rect(), QColor(renk("#dde1e7")))
         if self._img is None:
             p.setPen(QColor(renk("#6b7686")))
-            p.drawText(self.rect(), Qt.AlignCenter, self._info)
+            p.drawText(self.rect(), Qt.AlignCenter, tr(self._info))
             return
 
         iw, ih = self._img.width(), self._img.height()
@@ -352,8 +353,8 @@ class PreviewCanvas(QWidget):
             p.drawLine(QLineF(x, yl, x + 18, yl))
             p.setPen(QColor("#4d5765"))
             p.drawText(QRectF(x + 22, self.height() - 17, 240, 15),
-                       Qt.AlignVCenter, text)
-            x += 30 + 6.4 * len(text)
+                       Qt.AlignVCenter, tr(text))
+            x += 30 + 6.4 * len(tr(text))
 
 
 # ─────────────────────────────────────────────── ana pencere
@@ -466,7 +467,7 @@ class MainWindow(QMainWindow):
         edit.setStyleSheet("font-size:11px; font-family:monospace;")
         h.addWidget(edit, 1)
         b = QPushButton(btn)
-        b.setFixedWidth(58)
+        b.setFixedWidth(68)
         b.clicked.connect(slot)
         h.addWidget(b)
         return h
