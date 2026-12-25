@@ -45,6 +45,7 @@ from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from ..adaptorler.gorsel import boyut as gorsel_boyutu
 from ..cekirdek import etiket, veri_yaml
 from ..cekirdek.dosya import AdUretici, govde, ic_ice_mi
+from .ortak.kapanis import kapanabilir
 
 ATLA = "(atla — bu sınıfı alma)"
 
@@ -656,10 +657,15 @@ class IceAktarDialog(QDialog):
             f"{s['gorsel']} görsel, {s['kutu']} kutu yazıldı.\n\n{r['out']}\n\n"
             f"Sıradaki adım: Veri Denetçi ile denetleyip sızıntısız böl.")
 
+    def reject(self):
+        # Kapat düğmesi ve Esc closeEvent'e uğramaz
+        if kapanabilir(self, self._worker):
+            super().reject()
+
     def closeEvent(self, olay):
-        if self._worker is not None and self._worker.isRunning():
-            self._worker.iptal()
-            self._worker.wait(5000)
+        if not kapanabilir(self, self._worker):
+            olay.ignore()
+            return
         olay.accept()
 
 

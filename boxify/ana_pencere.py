@@ -22,6 +22,7 @@ from PyQt5.QtGui import QPixmap
 
 from . import SURUM, YAZAR
 from .araclar import ARACLAR, arac_bul
+from .araclar.ortak.kapanis import kapanabilir
 from .dil import tr, aktif_dil, dil_kaydet
 from .tema import aktif_tema, tema_kaydet
 from .sayfalar.anasayfa import AnaSayfa, IKON_YOLU
@@ -392,14 +393,20 @@ class AnaPencere(QMainWindow):
     def closeEvent(self, olay):
         """Açık araçların kendi kapanış onayları varsa onlara sor."""
         # Yığındaki widget kaydırma kutusudur; onay aracın kendisine sorulmalı
+        kapananlar = []
         for sayfa in self._arac_sayfalari.values():
             if sayfa is not None and not sayfa.close():
+                # Vazgeçildi: close() önceki araçları gizledi, geri getir
+                for onceki in kapananlar:
+                    onceki.show()
                 olay.ignore()
                 return
+            if sayfa is not None:
+                kapananlar.append(sayfa)
         # Onaylar geçildi: artık kapanıyoruz — yükleyiciyi burada bekle ki
         # araç "vazgeç" derse yarım kalan import boşuna beklenmesin
         self._kapaniyor = True
-        if self._modul_yukleyici is not None:
-            self._modul_yukleyici.wait(5000)
-        self.sistem_sayfasi.kapat()
+        if not kapanabilir(self, self._modul_yukleyici, self.sistem_sayfasi.isci()):
+            olay.ignore()
+            return
         olay.accept()

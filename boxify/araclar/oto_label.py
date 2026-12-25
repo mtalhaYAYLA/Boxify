@@ -29,6 +29,7 @@ from ..adaptorler.cikarim import indirilebilir_agirliklar
 from ..cekirdek import Kare, etiket, veri_yaml
 from ..cekirdek import roi as roi_modulu
 from ..cekirdek.dosya import AdUretici, gorselleri_listele, on_ekli_govde
+from .ortak.kapanis import kapanabilir
 
 # Durum işaretleri (renk yerine sembol; renk sadece destek)
 MARK_OK = "✓"      # tespit var
@@ -942,11 +943,9 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setEnabled(False)
 
     def closeEvent(self, ev):
-        if self._worker:
-            self._worker.cancel()
-            self._worker.wait(5000)
-        if self._sinif_yukleyici is not None:
-            self._sinif_yukleyici.wait(3000)
+        if not kapanabilir(self, self._worker, self._sinif_yukleyici):
+            ev.ignore()
+            return
         super().closeEvent(ev)
 
 

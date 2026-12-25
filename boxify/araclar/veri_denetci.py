@@ -34,6 +34,7 @@ from ..cekirdek.dosya import (AdUretici, ETIKET_OLMAYAN, etiket_bul, govde,
                               gorselleri_listele, klasorleri_tahmin,
                               on_ekli_govde)
 from ..cekirdek.metin import cubuk
+from .ortak.kapanis import kapanabilir
 
 # Kutu renkleri: kırmızı-yeşil ayrımına dayanmaz (mavi / sarı / mor / camgöbeği).
 # 6'dan fazla sınıfta aynı renkler kesikli çizgiyle tekrar eder.
@@ -1060,11 +1061,9 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setEnabled(False)
 
     def closeEvent(self, ev):
-        if self._worker:
-            self._worker.cancel()
-            self._worker.wait(3000)
-        if self._split_worker:
-            self._split_worker.wait(3000)
+        if not kapanabilir(self, self._worker, self._split_worker):
+            ev.ignore()
+            return
         super().closeEvent(ev)
 
 

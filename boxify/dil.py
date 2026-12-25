@@ -1604,6 +1604,20 @@ SOZLUK = {
         "The loss and mAP curves are drawn here once training starts",
     "Eğitim sürüyor…": "Training in progress…",
     "Eğitim sürüyor": "Training in progress",
+    "İş sürüyor": "Work in progress",
+    "İş henüz durmadı; bitince pencere kendiliğinden kapanacak.\n"
+    "Beklemeden kapatılsın mı? (Çıktı yarım kalabilir.)":
+        "The job has not stopped yet; the window will close by itself when it does.\n"
+        "Close without waiting? (The output may be incomplete.)",
+    "İş durduruluyor; bitince pencere kapanacak…":
+        "Stopping the job; the window will close when it finishes…",
+    "Kare alma sürüyor": "Frame capture in progress",
+    "Kareler hâlâ kaydediliyor. Durdurulup kapatılsın mı?\n"
+    "(O ana kadar kaydedilen kareler diskte kalır.)":
+        "Frames are still being saved. Stop and close?\n"
+        "(Frames saved so far stay on disk.)",
+    "Durduruluyor; birkaç saniye sonra yeniden kapatmayı dene.":
+        "Stopping; try closing again in a few seconds.",
     "Eğitim başarısız": "Training failed",
     "Eğitim başarısız.": "Training failed.",
     "Sızıntı bulundu": "Leakage found",

@@ -35,6 +35,7 @@ from ..cekirdek import Kare
 from ..cekirdek.dosya import gorselleri_listele
 from ..cekirdek.geometri import iou
 from ..cekirdek.metin import dosya_boyutu
+from .ortak.kapanis import kapanabilir
 
 MODEL_EXTS = (".pt", ".onnx", ".engine", ".torchscript", ".xml", ".mlpackage")
 
@@ -988,10 +989,10 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Hata", f"Kaydedilemedi:\n{e}")
 
     def closeEvent(self, ev):
-        if self._worker:
-            if hasattr(self._worker, "cancel"):
-                self._worker.cancel()
-            self._worker.wait(5000)
+        # Dışa aktarma iptal edilemez; yarım dosya bırakmamak için bitmesi beklenir
+        if not kapanabilir(self, self._worker):
+            ev.ignore()
+            return
         super().closeEvent(ev)
 
 

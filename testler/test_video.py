@@ -57,7 +57,7 @@ def main() -> int:
         for aralik, beklenen in ((False, 12), (True, 4)):
             cikti, biten, hata = os.path.join(d, f"kareler {aralik}"), [], []
             w = ExtractWorker(kaynak, cikti, 2.0, aralik, 1000, 3000, "jpg")
-            w.finished.connect(lambda _d, n: biten.append(n))
+            w.bitti.connect(lambda _d, n: biten.append(n))
             w.error.connect(hata.append)
             w.run()
             r.kontrol(biten and abs(biten[0] - beklenen) <= 1,

@@ -4,11 +4,12 @@ import os
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
                               QComboBox, QSpinBox, QPushButton, QTextEdit,
                               QProgressBar, QLabel, QFileDialog, QGroupBox,
-                              QCheckBox)
+                              QCheckBox, QMessageBox)
 from PyQt5.QtGui import QFont
 from .egitim_iscisi import TrainerThread
 from ....dil import tr
 from ...ortak.model_secici import ModelSecici
+from ...ortak.kapanis import kapanabilir, kapanis_bekliyor, suruyor
 
 # Model listesi burada tutulmuyor: aynı soru Eğitim aracında da soruluyordu
 # ve iki ayrı elle yazılmış liste vardı — biri güncellenince diğeri eskiyor,
@@ -246,13 +247,27 @@ class TrainingDialog(QDialog):
         self._thread = TrainerThread(yaml_path, model, epochs, batch, imgsz, self._out_dir)
         self._thread.log.connect(self._append)
         self._thread.progress.connect(self._on_progress)
-        self._thread.finished.connect(self._on_finished)
+        self._thread.bitti.connect(self._on_finished)
         self._thread.start()
 
     def _stop(self):
         if self._thread:
             self._thread.stop()
         self._append("Durduruluyor...")
+
+    def reject(self):
+        # Pencere kapansa eğitim arkada sürer, durduracak düğme de kalmazdı.
+        # X düğmesi de buraya düşer: QDialog.closeEvent reject() çağırır.
+        if suruyor(self._thread) and not kapanis_bekliyor(self):
+            if QMessageBox.question(
+                    self, "Eğitim sürüyor",
+                    "Eğitim hâlâ çalışıyor. Durdurup kapatılsın mı?\n"
+                    "(O ana kadarki en iyi ağırlık diskte kalır.)",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return
+        if kapanabilir(self, self._thread):
+            super().reject()
 
     def _on_progress(self, cur: int, total: int):
         self.prog.setValue(cur)

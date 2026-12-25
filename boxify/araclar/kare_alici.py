@@ -21,7 +21,9 @@ from ..cekirdek.metin import metin_ms, ms_ffmpeg, ms_metin
 
 class ExtractWorker(QThread):
     progress = pyqtSignal(int, int)   # current, total
-    finished = pyqtSignal(str, int)   # out_dir, count
+    # Adı "finished" değil: o ad QThread'in kendi sinyalini gizler ve sinyal,
+    # iş parçacığı daha durmadan gelir
+    bitti    = pyqtSignal(str, int)   # out_dir, count
     error    = pyqtSignal(str)
 
     def __init__(self, video_path, out_dir, fps_val,
@@ -34,6 +36,18 @@ class ExtractWorker(QThread):
         self.start_ms   = start_ms
         self.end_ms     = end_ms
         self.fmt        = fmt
+        self._iptal     = False
+        self._surec     = None
+
+    def iptal(self, zorla: bool = False):
+        """ffmpeg'i durdurur; zorla=True süreci beklemeden öldürür."""
+        self._iptal = True
+        surec = self._surec
+        if surec is not None and surec.poll() is None:
+            if zorla:
+                surec.kill()
+            else:
+                surec.terminate()
 
     def run(self):
         try:
@@ -68,7 +82,12 @@ class ExtractWorker(QThread):
             self.error.emit(f"ffmpeg başlatılamadı: {e}")
             return
 
+        self._surec = proc
+        if self._iptal:          # süreç açılırken iptal edildiyse
+            proc.terminate()
         cikti = proc.communicate()[0] or ""
+        if self._iptal:
+            return
         if proc.returncode != 0:
             son = "\n".join(cikti.strip().splitlines()[-3:])
             self.error.emit("ffmpeg hatası oluştu."
@@ -77,7 +96,7 @@ class ExtractWorker(QThread):
 
         saved = len([f for f in os.listdir(self.out_dir)
                      if f.startswith("kare_")])
-        self.finished.emit(self.out_dir, saved)
+        self.bitti.emit(self.out_dir, saved)
 
 
 class CanliYakalaIscisi(QThread):
@@ -164,6 +183,7 @@ class MainWindow(QMainWindow):
         self._duration = 0
         self._slider_pressed = False
         self._worker = None
+        self._canli_isci = None
         self._ffmpeg_eksik = []
         self._build_player()
         self._build_ui()
@@ -437,7 +457,7 @@ class MainWindow(QMainWindow):
 
     def _canli_yakala(self):
         """Canlı kaynaktan kare yakalamayı başlat ya da durdur."""
-        isci = getattr(self, "_canli_isci", None)
+        isci = self._canli_isci
         if isci is not None and isci.isRunning():
             isci.iptal()
             self.canli_lbl.setText("Durduruluyor…")
@@ -566,7 +586,7 @@ class MainWindow(QMainWindow):
     # ─────────────────────────── extract
 
     def _do_extract(self):
-        if not self._current_video:
+        if not self._current_video or self._worker is not None:
             return
         # Modal uyarı ancak kullanıcı düğmeye bastığında — kurucuda değil
         if self._ffmpeg_eksik:
@@ -603,13 +623,18 @@ class MainWindow(QMainWindow):
             self._current_video, out_dir,
             fps_val, use_range, start_ms, end_ms, fmt
         )
-        self._worker.finished.connect(self._on_extract_done)
+        self._worker.bitti.connect(self._on_extract_done)
         self._worker.error.connect(self._on_extract_error)
+        self._worker.finished.connect(self._on_extract_end)
         self._worker.start()
 
-    def _on_extract_done(self, out_dir: str, count: int):
+    def _on_extract_end(self):
+        """İş parçacığı gerçekten durdu; yenisi ancak şimdi başlatılabilir."""
+        self._worker = None
         self.progress_bar.setVisible(False)
         self.extract_btn.setEnabled(True)
+
+    def _on_extract_done(self, out_dir: str, count: int):
         self._last_out_dir = out_dir
         self.open_folder_btn.setEnabled(True)
         self.result_lbl.setText(
@@ -617,8 +642,6 @@ class MainWindow(QMainWindow):
         self.status.showMessage(f"{count} kare kaydedildi: {out_dir}")
 
     def _on_extract_error(self, msg: str):
-        self.progress_bar.setVisible(False)
-        self.extract_btn.setEnabled(True)
         QMessageBox.critical(self, "Hata", msg)
         self.status.showMessage("Çıkarma başarısız.")
 
@@ -637,10 +660,37 @@ class MainWindow(QMainWindow):
         super().hideEvent(ev)
 
     def closeEvent(self, ev):
+        def suren(isci):
+            return isci is not None and isci.isRunning()
+
+        if suren(self._worker) or suren(self._canli_isci):
+            if QMessageBox.question(
+                    self, "Kare alma sürüyor",
+                    "Kareler hâlâ kaydediliyor. Durdurulup kapatılsın mı?\n"
+                    "(O ana kadar kaydedilen kareler diskte kalır.)",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                ev.ignore()
+                return
+            # Soru açıkken iş bitmiş olabilir; işçiler yeniden okunuyor
+            cikarma, canli = self._worker, self._canli_isci
+            if suren(cikarma):
+                cikarma.iptal()
+            if suren(canli):
+                canli.iptal()
+            if suren(cikarma) and not cikarma.wait(3000):
+                cikarma.iptal(zorla=True)
+                cikarma.wait(2000)
+            if suren(canli):
+                canli.wait(5000)
+            if suren(cikarma) or suren(canli):
+                # Cevap vermeyen kamera gibi: çalışan iş parçacığının üstüne
+                # kapanmak yerine pencere açık kalıyor
+                self.status.showMessage(
+                    "Durduruluyor; birkaç saniye sonra yeniden kapatmayı dene.")
+                ev.ignore()
+                return
         self.player.stop()
-        if self._worker is not None and self._worker.isRunning():
-            # ffmpeg süreci kendi başına bitmeli; sadece iş parçacığını bekle
-            self._worker.wait(3000)
         super().closeEvent(ev)
 
 
