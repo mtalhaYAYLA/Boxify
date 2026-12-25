@@ -38,8 +38,9 @@ jobs:
       - name: Python paketleri
         # ultralytics ve torch kurulmuyor: testler sahte yığınla koşuyor ve
         # gerçek modeller CI'da dakikalar sürerdi.
-        # PyQt5 5.15.12: bkz. requirements.txt
-        run: pip install --quiet 'PyQt5>=5.15,<6,!=5.15.12' numpy opencv-python-headless PyYAML
+        #
+        # PyQt5 sınırı requirements.txt ile aynı olmalı.
+        run: pip install --quiet "PyQt5>=5.15,<5.15.12" numpy opencv-python-headless PyYAML
 
       - name: Testler
         env:
