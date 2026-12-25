@@ -83,9 +83,9 @@ class SistemSayfasi(QWidget):
         self.yenile_btn.setEnabled(True)
         self.kopyala_btn.setEnabled(True)
 
-    def kapat(self):
-        if self._isci is not None:
-            self._isci.wait(15000)
+    def isci(self):
+        """Süren denetim (yoksa None); kapanışta kabuk bunu bekler."""
+        return self._isci
 
     def _goster(self, maddeler: list):
         self._maddeler = maddeler

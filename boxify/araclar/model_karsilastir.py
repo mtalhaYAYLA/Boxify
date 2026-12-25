@@ -49,6 +49,7 @@ from ..adaptorler.mlflow_kayit import kaydet as mlflow_kaydet
 from ..cekirdek import Kare
 from ..cekirdek import roi as roi_modulu
 from ..cekirdek.metin import metin_ms, ms_metin
+from .ortak.kapanis import kapanabilir
 
 MAX_MODELS = 3
 HARFLER = ["A", "B", "C"]
@@ -1480,11 +1481,9 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 100)
 
     def closeEvent(self, ev):
-        if self._worker:
-            self._worker.cancel()
-            self._worker.wait(5000)
-        for yukleyici in list(self._sinif_yukleyiciler.values()):
-            yukleyici.wait(3000)
+        if not kapanabilir(self, self._worker, *self._sinif_yukleyiciler.values()):
+            ev.ignore()
+            return
         self._sinif_yukleyiciler.clear()
         super().closeEvent(ev)
 

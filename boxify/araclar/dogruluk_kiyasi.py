@@ -55,6 +55,7 @@ from .kiyas_cekirdek import (  # noqa: F401 — testler buradan da içe aktarıy
     SUTUNLAR, KUNYE, veri_siniflari, sinif_uyumu, etiketler_uret, metrikleri_cikar,
     en_iyiler, csv_yaz, rapor_metni, html_rapor, model_kunyesi, egitim_kaydi,
     hiz_olc, eslemeli_veri_kur, grafikleri_kopyala, guvenli_ad)
+from .ortak.kapanis import kapanabilir
 
 DENEY = "boxify-dogruluk-kiyasi"
 VURGU = "#dbe8f5"
@@ -851,9 +852,9 @@ class MainWindow(QMainWindow):
             QDesktopServices.openUrl(QUrl.fromLocalFile(hedef))
 
     def closeEvent(self, ev):
-        if self._worker:
-            self._worker.iptal()
-            self._worker.wait(5000)
+        if not kapanabilir(self, self._worker):
+            ev.ignore()
+            return
         if self._mlflow_ui is not None and self._mlflow_ui[0].poll() is None:
             self._mlflow_ui[0].terminate()
         super().closeEvent(ev)

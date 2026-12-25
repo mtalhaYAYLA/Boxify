@@ -37,6 +37,7 @@ from ..cekirdek import roi as roi_modulu
 from ..cekirdek.dosya import egitim_etiketi, etiket_bul, gorselleri_listele
 from ..cekirdek.geometri import eslestir, yolo_xyxy
 from ..cekirdek.metin import cubuk
+from .ortak.kapanis import kapanabilir
 
 
 # Hata türü renkleri — kırmızı-yeşil ayrımına dayanmaz, ayrıca çizgi deseni farklı
@@ -1117,11 +1118,9 @@ class MainWindow(QMainWindow):
         self._copy_items(self._shown[:n])
 
     def closeEvent(self, ev):
-        if self._worker:
-            self._worker.cancel()
-            self._worker.wait(5000)
-        if self._sinif_yukleyici is not None:
-            self._sinif_yukleyici.wait(3000)
+        if not kapanabilir(self, self._worker, self._sinif_yukleyici):
+            ev.ignore()
+            return
         super().closeEvent(ev)
 
 

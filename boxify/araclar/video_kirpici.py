@@ -34,6 +34,7 @@ from PyQt5.QtMultimediaWidgets import QVideoWidget
 from ..adaptorler import ffmpeg
 from ..cekirdek.dosya import VIDEO_UZANTILARI
 from ..cekirdek.metin import metin_ms, ms_ffmpeg, ms_metin
+from .ortak.kapanis import kapanabilir
 
 
 
@@ -119,6 +120,8 @@ class ClipWorker(QThread):
             self.error.emit(f"ffmpeg başlatılamadı: {e}")
             return
 
+        if self._cancelled:      # süreç açılırken iptal edildiyse
+            self._proc.kill()
         for line in self._proc.stdout:
             key, _, val = line.strip().partition('=')
             if key == "out_time_us" and val.strip().lstrip('-').isdigit():
@@ -1039,6 +1042,10 @@ class MainWindow(QMainWindow):
         self._refresh_clip_list()
 
     def _on_clip_error(self, msg: str):
+        if msg == "İptal edildi.":
+            # Kullanıcı kendisi durdurdu ya da pencereyi kapattı; hata değil
+            self.status.showMessage(msg)
+            return
         self.status.showMessage(f"HATA: kırpma başarısız — {msg.splitlines()[0][:120]}")
         QMessageBox.critical(self, "Kırpma Hatası", msg[-1500:])
 
@@ -1132,9 +1139,9 @@ class MainWindow(QMainWindow):
         super().hideEvent(ev)
 
     def closeEvent(self, ev):
-        if self._worker:
-            self._worker.cancel()
-            self._worker.wait(3000)
+        if not kapanabilir(self, self._worker):
+            ev.ignore()
+            return
         self.player.stop()
         super().closeEvent(ev)
 

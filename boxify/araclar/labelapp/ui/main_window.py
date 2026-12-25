@@ -18,6 +18,7 @@ from .kucuk_resim import KucukResimIscisi, KUCUK
 from .tasima import TasimaDialog, TasimaIscisi, IlerlemePenceresi
 from .training_dialog import TrainingDialog
 from ....dil import tr
+from ...ortak.kapanis import kapanabilir
 
 
 GERI_AL_SINIRI = 100   # kare başına saklanan anlık görüntü sayısı
@@ -982,6 +983,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if not self._autosave():
+            event.ignore()
+            return
+        if not kapanabilir(self, getattr(self, "_kucuk_isci", None)):
             event.ignore()
             return
         self._kucuk_durdur()

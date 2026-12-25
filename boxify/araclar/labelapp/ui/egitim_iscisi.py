@@ -22,7 +22,7 @@ KOK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 class TrainerThread(QThread):
     log = pyqtSignal(str)
     progress = pyqtSignal(int, int)
-    finished = pyqtSignal(bool, str)
+    bitti = pyqtSignal(bool, str)     # "finished" QThread'in kendi sinyalini gizler
 
     def __init__(self, yaml_path, model, epochs, batch, imgsz, out_dir):
         super().__init__()
@@ -33,6 +33,7 @@ class TrainerThread(QThread):
         self.imgsz = imgsz
         self.out_dir = out_dir
         self._process = None
+        self._durdu = False
 
     def run(self):
         # Metinler repr() ile gömülüyor: model artık bir dosya yolu da olabiliyor
@@ -62,6 +63,8 @@ model.train(
                 text=True,
                 bufsize=1,
             )
+            if self._durdu:      # süreç açılırken durdurulduysa
+                self._process.terminate()
             for line in self._process.stdout:
                 line = line.rstrip()
                 if line:
@@ -72,10 +75,11 @@ model.train(
 
             self._process.wait()
             ok = self._process.returncode == 0
-            self.finished.emit(ok, "Eğitim tamamlandı!" if ok else f"Hata: kod {self._process.returncode}")
+            self.bitti.emit(ok, "Eğitim tamamlandı!" if ok else f"Hata: kod {self._process.returncode}")
         except Exception as e:
-            self.finished.emit(False, str(e))
+            self.bitti.emit(False, str(e))
 
     def stop(self):
+        self._durdu = True
         if self._process:
             self._process.terminate()

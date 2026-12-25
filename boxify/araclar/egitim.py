@@ -47,6 +47,7 @@ from ..adaptorler.mlflow_kayit import mlflow_var
 from ..cekirdek import on_denetim, veri_yaml
 from ..cekirdek.egitim_plani import (CESITLENDIRME, GOREVLER, HAZIR_AYARLAR,
                                      addan_gorev, skor_adlari, skor_sutunlari)
+from .ortak.kapanis import kapanabilir, kapanis_bekliyor, suruyor
 
 
 # ─────────────────────────────────────────────── eğri çizimi
@@ -1243,7 +1244,7 @@ class MainWindow(QMainWindow):
 
     # ── kapanış
     def closeEvent(self, olay):
-        if self._worker is not None and self._worker.isRunning():
+        if suruyor(self._worker) and not kapanis_bekliyor(self):
             if QMessageBox.question(
                     self, "Eğitim sürüyor",
                     "Eğitim hâlâ çalışıyor. Durdurup kapatılsın mı?\n"
@@ -1252,11 +1253,10 @@ class MainWindow(QMainWindow):
                     QMessageBox.No) != QMessageBox.Yes:
                 olay.ignore()
                 return
-            self._worker.iptal()
-            self._worker.wait(15000)
-        if self._denetim is not None and self._denetim.isRunning():
-            self._denetim.iptal()
-            self._denetim.wait(5000)
+        # Eğitim ancak epoch sınırında durur; bu dakikalar sürebilir
+        if not kapanabilir(self, self._worker, self._denetim):
+            olay.ignore()
+            return
         olay.accept()
 
 
